@@ -552,6 +552,49 @@ and DD have been omitted. It also issues a nearby kill before switching to Legac
 acceptable. For controlled living-mode captures, drive the probe and screenshots directly. For death and corpse,
 use the fresh spawn in steps 6 and 7. The agent still runs steps 1 to 3 and inspects every crop.
 
+#### Build the reviewer checklist
+
+Generate `<work>/game/checklist.md` from the authored `monster.json` before a run, then regenerate it from the same
+spec and work folder after QA. The command runs offline and reads the existing `game/check.json` if present. It uses
+Pillow to decode recorded PNGs (`python -m pip install Pillow` in the authoring environment if needed).
+
+```sh
+python testing/monster_checklist.py --monster <monster.json> --work <work> --build-sha <tested-build-commit> --loader-version <version> --monster-row <MonStats-id>
+```
+
+The build SHA identifies the mod build under review. After the capture helper finishes, add the tested values as
+top-level `build_sha`, `loader_version`, and `monster_row` fields in `check.json`. Later regenerations can read
+the run's saved metadata without the flags. The row otherwise defaults to the spec's `name`. Before QA,
+each required cell is missing until its renderer's pass records a capture. DT (death) and DD (corpse) keep their
+own rows whenever the spec lists them. Aliases and extra shipped clips do not add rows.
+
+Each authored `skills` entry gets a sequence row with evidence key `SQ:<skill-id>:0`. When the runtime contract
+calls for specific steps, declare their IDs and descriptions in `mode_review.sequence_steps`. The explicit steps
+replace that skill's default row. This also works for a sequence with no authored HD binding. Use
+`mode_review.disabled` for intentional exclusions, even when the mode is absent from `modes`. A string gives the
+reason for both renderers. An object gives the reasons for the named renderers only.
+
+```json
+{
+  "mode_review": {
+    "sequence_steps": {"644": {"0": "Charge starts", "1": "Impact lands"}},
+    "disabled": {"S3": "Unused by this variant", "DD": {"legacy": "This variant leaves no Legacy corpse"}}
+  }
+}
+```
+
+Record manually captured steps under their exact evidence keys in the relevant `captured` section, for example
+`"SQ:644:1": {"crop": "charge-impact.png", "sha256": "<crop hash>", "full": "charge-impact-full.png"}`.
+Each filename is relative to that renderer's folder. A generic SQ capture cannot clear a step. Keep the `missing`
+list and add specific explanations as `missing_reasons` keyed by evidence label within a renderer. Keep offline
+previews in the run notes. An entry marked `"source": "offline"` cannot clear a missing live capture.
+
+For QA and the PR, use the rendered table to summarize verified, missing and intentionally excluded cells with the
+tested build and loader. The reviewer can follow the capture references in the private evidence folder and inspect
+the crops and trace. A verified cell means the referenced PNG decodes and matches its recorded hash. Read the
+pose, check the renderer, and confirm the unit and trigger from the live evidence before signing off. Keep the
+checklist and artifacts with the run, and include the findings and evidence references in the PR handoff.
+
 ### Trigger and prove special monster modes
 
 Use the project's [slot setup](#slot-commands-for-a-lane) and a level 99 Hell test character. Before launching, name the
