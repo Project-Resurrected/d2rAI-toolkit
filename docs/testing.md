@@ -562,8 +562,9 @@ Pillow to decode recorded PNGs (`python -m pip install Pillow` in the authoring 
 python testing/monster_checklist.py --monster <monster.json> --work <work> --build-sha <tested-build-commit> --loader-version <version> --monster-row <MonStats-id>
 ```
 
-The build SHA identifies the mod build under review. The flags can be omitted when `check.json` already has
-`build_sha`, `loader_version`, and `monster_row`. The row otherwise defaults to the spec's `name`. Before QA,
+The build SHA identifies the mod build under review. After the capture helper finishes, add the tested values as
+top-level `build_sha`, `loader_version`, and `monster_row` fields in `check.json`. Later regenerations can read
+the run's saved metadata without the flags. The row otherwise defaults to the spec's `name`. Before QA,
 each required cell is missing until its renderer's pass records a capture. DT (death) and DD (corpse) keep their
 own rows whenever the spec lists them. Aliases and extra shipped clips do not add rows.
 

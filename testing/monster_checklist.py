@@ -77,6 +77,8 @@ def evidence_cell(game, renderer, key, check, disabled_reason):
         if not reason:
             reason = "pass reported no capture" if key in results.get("missing", []) else "no capture listed"
         return f"Missing — {markdown(reason)}"
+    if not isinstance(capture, dict):
+        raise ValueError(f"check.json {renderer} capture for {key} must be an object")
     if any(entry.get("source", "live") != "live" for entry in (check, results, capture)):
         return "Missing — capture is not live evidence"
     try:
@@ -91,7 +93,10 @@ def evidence_cell(game, renderer, key, check, disabled_reason):
         return f"Missing — cannot read {crop}"
     if hashlib.sha256(data).hexdigest() != capture.get("sha256"):
         return f"Missing — {crop} has no matching recorded SHA-256"
-    from PIL import Image
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise ValueError("Pillow is required to check recorded PNGs") from exc
 
     try:
         with Image.open(io.BytesIO(data), formats=("PNG",)) as image:
@@ -159,7 +164,7 @@ def main(argv=None):
         game.mkdir(parents=True, exist_ok=True)
         out = game / "checklist.md"
         out.write_text(checklist, encoding="utf-8")
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         parser.exit(1, f"monster_checklist: {exc}\n")
     print(out)
     return 0

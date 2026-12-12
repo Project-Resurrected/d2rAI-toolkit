@@ -1,10 +1,13 @@
 """Offline checklist fixtures. All crops are synthetic PNGs."""
 import hashlib
+import io
 import json
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "testing"))
 from game_ctl import Image  # noqa: E402
@@ -27,6 +30,12 @@ class Checklist(unittest.TestCase):
     def report(self, **check):
         (self.game / "check.json").write_text(json.dumps(check), encoding="utf-8")
 
+    def run_checklist(self, monster):
+        spec = self.work / "monster.json"
+        spec.write_text(json.dumps(monster), encoding="utf-8")
+        with redirect_stdout(io.StringIO()):
+            return main(["--monster", str(spec), "--work", str(self.work)])
+
     def test_expected_and_captured_rows_follow_the_spec_into_qa(self):
         monster = {"name": "test_boss", "unit": "test_unit", "modes": {key: {} for key in ("NU", "WL", "DT", "DD", "SQ")},
                    "aliases": {"run": "walk"}, "hd_clips": {"unused": {}},
@@ -35,10 +44,7 @@ class Checklist(unittest.TestCase):
                    "mode_review": {"disabled": {"S3": "Unused by this variant",
                                                 "DD": {"legacy": "The body disappears"}},
                                    "sequence_steps": {"644": {"0": "Start", "1": "Impact"}}}}
-        spec = self.work / "monster.json"
-        spec.write_text(json.dumps(monster), encoding="utf-8")
-        args = ["--monster", str(spec), "--work", str(self.work)]
-        self.assertEqual(main(args), 0)
+        self.assertEqual(self.run_checklist(monster), 0)
         path = self.game / "checklist.md"
         before = path.read_text(encoding="utf-8")
         self.assertIn("| WL | Missing — renderer pass not recorded | Missing — renderer pass not recorded |", before)
@@ -50,7 +56,7 @@ class Checklist(unittest.TestCase):
                         "missing": ["WL"], "missing_reasons": {"WL": "AI stayed idle"}},
                     legacy={"captured": {"WL": self.crop("legacy", "WL.png"), "DT": self.crop("legacy", "DT.png")},
                             "missing": ["NU"]})
-        self.assertEqual(main(args), 0)
+        self.assertEqual(self.run_checklist(monster), 0)
         report = path.read_text(encoding="utf-8")
         self.assertIn("| NU | Verified — [crop](hd/NU.png), [full frame](hd/NU_full.png) | Missing — pass reported no capture |", report)
         self.assertIn("| WL | Missing — AI stayed idle | Verified — [crop](legacy/WL.png) |", report)
@@ -97,6 +103,22 @@ class Checklist(unittest.TestCase):
         self.report(name="test_boss", build_sha="a" * 40)
         with self.assertRaisesRegex(ValueError, "Build SHA does not match"):
             render_checklist(monster, self.game, build_sha="b" * 40)
+
+    def test_cli_reports_a_malformed_capture_without_a_traceback(self):
+        self.report(hd={"captured": {"NU": "NU.png"}})
+        errors = io.StringIO()
+        with redirect_stderr(errors), self.assertRaises(SystemExit) as exc:
+            self.run_checklist({"name": "test_boss", "modes": {"NU": {}}})
+        self.assertEqual(exc.exception.code, 1)
+        self.assertEqual(errors.getvalue(), "monster_checklist: check.json hd capture for NU must be an object\n")
+
+    def test_cli_reports_missing_pillow(self):
+        self.report(hd={"captured": {"NU": self.crop("hd", "NU.png")}})
+        errors = io.StringIO()
+        with patch.dict(sys.modules, {"PIL": None}), redirect_stderr(errors), self.assertRaises(SystemExit) as exc:
+            self.run_checklist({"name": "test_boss", "modes": {"NU": {}}})
+        self.assertEqual(exc.exception.code, 1)
+        self.assertEqual(errors.getvalue(), "monster_checklist: Pillow is required to check recorded PNGs\n")
 
 
 if __name__ == "__main__":
