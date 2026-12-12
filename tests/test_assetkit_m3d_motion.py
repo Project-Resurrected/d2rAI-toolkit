@@ -101,15 +101,43 @@ class Motion(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "WL: stale native"):
             self.check()
 
+    def add_wing(self):
+        self.spec["native"] = {"chains": {"wing": "stock"}}
+        wing = action(0, 2, 0)
+        wing.fcurves[0].data_path = 'pose.bones["wing"].location'
+        self.report["clips"]["walk"]["transfers"]["wing"] = dict(self.transfer, curves=motion.curves(wing))
+        self.generate()
+
     def test_chain_and_hd_only_coverage(self):
         self.spec["native"] = {"chains": {"wing": "stock"}}
-        self.spec["hd_clips"] = {"dash": {"from": "walk", "hd_length": 1}}
         self.generate()
         with self.assertRaisesRegex(ValueError, "WL: missing or stale wing"):
             self.check()
-        self.report["clips"]["walk"]["transfers"]["wing"] = self.transfer
+        self.add_wing()
+        self.check()
+        self.spec["hd_clips"] = {"dash": {"from": "walk", "hd_length": 1}}
         self.generate()
         with self.assertRaisesRegex(ValueError, "hd:dash: missing clip"):
+            self.check()
+
+    def test_wing_cannot_cover_body_and_body_exception_cannot_cover_wing(self):
+        del self.spec["modes"]["WL"]["from"]
+        transfers = self.report["clips"]["walk"]["transfers"]
+        del transfers["body"]
+        self.add_wing()
+        with self.assertRaisesRegex(ValueError, "WL: no native"):
+            self.check()
+        with self.assertRaisesRegex(ValueError, "WL: no native"):
+            phases.clips_run(self.w)
+        self.allow_body_exception()
+        self.check()
+        with mock.patch.dict(self.item, {"exception_sha256": "stale"}):
+            self.generate()
+            with self.assertRaisesRegex(ValueError, "WL: stale no-donor"):
+                self.check()
+        transfers["wing"]["curves"] = {}
+        self.generate()
+        with self.assertRaisesRegex(ValueError, "WL: no applied native curves.*wing"):
             self.check()
 
     def test_unreviewed_self_reviewed_or_held(self):
@@ -119,17 +147,22 @@ class Motion(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "WL:"):
                     self.check()
 
+    def allow_body_exception(self):
+        exception = dict(self.item, mode="WL", author="artist", decision="allow-no-donor",
+                         gap="No donor supports alternating three pairs of legs", spec_sha256=self.review["spec_sha256"],
+                         sample="first.gif", sample_sha256=self.write("first.gif", ["first pass"]))
+        self.item.update(exception_sha256=self.write("clips/exception-WL.json", exception))
+        self.generate()
+        return exception
+
     def test_reviewed_no_donor_only_for_this_mode_and_sample(self):
         del self.spec["modes"]["WL"]["from"]
         self.report["clips"]["walk"] = {}
         self.generate()
         with self.assertRaisesRegex(ValueError, "WL: no native"):
             phases.clips_run(self.w)
-        exception = dict(self.item, mode="WL", author="artist", decision="allow-no-donor",
-                         gap="No donor supports alternating three pairs of legs", spec_sha256=self.review["spec_sha256"],
-                         sample="first.gif", sample_sha256=self.write("first.gif", ["first pass"]))
-        self.item.update(playback="1x-game-scale", exception_sha256=self.write("clips/exception-WL.json", exception))
-        self.generate()
+        self.item["playback"] = "1x-game-scale"
+        exception = self.allow_body_exception()
         self.check()
         self.write("first.gif", ["changed"])
         with self.assertRaisesRegex(ValueError, "WL: missing or stale"):

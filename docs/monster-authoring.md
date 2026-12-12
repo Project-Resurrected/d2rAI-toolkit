@@ -722,9 +722,11 @@ to check that native curves survived each transfer. Keep original channels where
 A declared source without applied motion fails even with a positive review. Use the master for review renders
 before exporting. Scratch HD and Legacy previews also require review. Unchanged completed runs can stay cached.
 
-If no donor fits, omit the mode's source and have a fresh reviewer inspect a representative game-scale motion
+If no body donor fits, omit the mode's `from` and have a fresh reviewer inspect a representative game-scale motion
 sample **before building the full set**. For example, write `clips/exception-S2.json` as follows. Each exception
-covers one mode with no transfer. The runner checks it before generating clips and again before export.
+covers one mode's body. A native wing or tail still needs its own transfer evidence and synchronized stock
+playback (`synchronized-stock-1x-game-scale`). It cannot replace a native body or the reviewed exception.
+The runner checks each exception before generating clips and again before export.
 Use distinct author and reviewer session IDs and lowercase SHA-256 of actual file bytes throughout.
 
 ```json

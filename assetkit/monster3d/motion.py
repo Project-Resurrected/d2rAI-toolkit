@@ -62,15 +62,14 @@ def _review(root, mode, record, author, decision):
 def exceptions(root, monster):
     """Review the representative sample before generating the full set, then recheck at export."""
     plan = clips.native_plan(monster)
-    chains = monster.get("native", {}).get("chains")
     for mode, spec in clips.hd_modes(monster).items():
-        if spec["clip"] in plan or chains:
+        if spec["clip"] in plan:  # role overrides never establish a native body transfer
             continue
         if "donor" in spec:
             raise ValueError("%s: declared donor needs a native source clip (from)" % mode)
         path = root / "clips" / ("exception-%s.json" % mode.replace(":", "-"))
         if not path.is_file():
-            raise ValueError("%s: no native transfer or reviewed no-donor exception" % mode)
+            raise ValueError("%s: no native body transfer or reviewed no-donor exception" % mode)
         record = _record(path, mode)
         if (record.get("mode") != mode or record.get("clip") != spec["clip"] or not _text(record.get("gap"))
                 or record.get("spec_sha256") != sha(root / "monster.json")):
@@ -138,7 +137,7 @@ def check(root, blender):
         if item.get("playback") != ("synchronized-stock-1x-game-scale" if expected else "1x-game-scale"):
             raise ValueError("%s: missing game-speed playback review" % mode)
         _review(root, mode, item, review.get("author"), "pass")
-        if not expected:
+        if name not in plan:
             path = root / "clips" / ("exception-%s.json" % mode.replace(":", "-"))
             if item.get("exception_sha256") != sha(path) or _record(path, mode)["author"] != review["author"]:
                 raise ValueError("%s: stale no-donor exception review" % mode)
