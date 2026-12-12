@@ -311,11 +311,30 @@ def _fresh(w: Work, p: Phase, ph: dict) -> bool:
             and p.gate(w) is None)
 
 
+def _motion_guard(w, p, st):
+    """Before cache hits, --only integrate, export cleanup or any project writes."""
+    exported = st.get("export", {})
+    same_export = (exported.get("gate") == "ok"
+                   and exported.get("inputs") == _hashes(_ph.export_inputs(w))
+                   and set(exported.get("outputs", {})) == set(_ph.export_outputs(w))
+                   and all((w.dir / f).is_file() and sha(w.dir / f) == h
+                           for f, h in exported["outputs"].items()))
+    # Completed pre-receipt work may be read unchanged, never re-exported on that basis.
+    if (same_export and "motion" not in exported and st.get("integrate", {}).get("gate") == "ok"
+            and _fresh(w, p, st[p.name])):
+        return
+    _ph.motion.check(w.dir, _ph._blender)
+    if p.run == _ph.integrate_run and not same_export:
+        raise ValueError("stale or missing reviewed export, rerun export before integration")
+
+
 def _step(w: Work, p: Phase, st: dict, by_name: dict) -> str | None:
     """Run p and gate it; a failing gate with an owner re-runs owner then p, up to max_rounds. None = passed."""
     if p.needs_approval and (bad := w.approval()):
         return "refused: " + bad
     ph = st.setdefault(p.name, {})
+    if p.run in (_ph.export_run, _ph.integrate_run):
+        _motion_guard(w, p, st)
     if _fresh(w, p, ph):
         print("%s: skipped (inputs and outputs unchanged)" % p.name)
         return None
@@ -333,8 +352,12 @@ def _step(w: Work, p: Phase, st: dict, by_name: dict) -> str | None:
                         return err
             finally:
                 w.round = prev
+        if rounds and p.run == _ph.export_run:
+            _motion_guard(w, p, st)
         ins = _hashes(p.inputs(w))
         outs = p.run(w)
+        if p.run == _ph.export_run:
+            ph["motion"] = 1
         bad = p.gate(w)
         ph.update(inputs=ins, outputs=_outputs(w, outs), rounds=rounds, gate=bad or "ok")
         if bad is None:

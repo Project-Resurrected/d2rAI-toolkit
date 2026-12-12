@@ -24,7 +24,9 @@ rule that replaces an older one says so. Copy the ones in force into every brief
 
 - [ ] Concept session ended; owner approved; `author approve <work>` run on their explicit yes.
 - [ ] Model + texture session ended; look review of the first look sheet; notes answered in provenance.
-- [ ] Rig + clips session ended; full-size grids reviewed after each animation round; authors answered the notes.
+- [ ] Before full animation, route each no-donor sample for an independent per-mode exception.
+- [ ] Rig + clips session ended, grids reviewed, notes answered. Fresh agent passed synchronized stock comparison
+  at normal speed and game scale before export and integration. Keep review current after edits.
 - [ ] Look review of this round's sheets before any game check; notes answered in provenance.
 - [ ] Integrate + game check session ended; every mode in HD and Legacy; game closed.
 - [ ] Toolkit PRs merged, then the mod PR reviewed and merged.
