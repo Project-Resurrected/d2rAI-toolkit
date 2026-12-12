@@ -693,11 +693,9 @@ is reported as such (advice), never as a review.
 
 #### Direct each mode
 
-Use native D2R HD animation as the first-pass quality bar. Pick HD donor clips for weight, clean transitions and
-readable silhouettes at game size. Leave Legacy templates and animated stand-ins out of the first pass. If no HD
-donor fits a mode, key it by hand from the approved motion brief and use native HD clips as quality references.
-Watch each source on its own, then on the hand-fit master. Choose a separate HD chain source where it serves the
-same intent better. The author hand-tunes a performance for this monster in Blender using the owner's brief.
+Start every compatible mode and channel with retargeted native D2R HD curves. Watching footage alone fails.
+Hand-key unmatched anatomy, creature-specific accents and fit. Use a separate HD chain source where it fits better.
+For a genuinely incompatible mode, get the [independent sample decision](#motion-receipts) first.
 
 Before building the full clip set, preview representative modes, such as locomotion and a signature action, on the
 hand-fit master at game size. Tune their poses and pacing by eye against the approved motion brief, keeping gameplay
@@ -713,6 +711,45 @@ timing fixed, then build the remaining modes.
 Keep the mode's frame count, speed and event frames and the intended HD duration. Place the native contact on the
 gameplay event with `from_event` and shape anticipation and recovery within the available time. Carry those choices
 and the source names through the phase handoff. Render Legacy from that authored motion and check it alongside HD in game.
+
+#### Motion receipts
+
+For new or reauthored sets, declare each source in `monster.json` and run `author run <work> --only clips`.
+Keep the runner state, generated `clips/*_src.npz` and `clips/report.json`. The report records each actual transfer,
+including chain overrides, with stock donor, source clip, archive digest and mapped component fingerprints.
+After fitting in `master.blend`, start at `--from export` to preserve edits. The runner reopens a changed master
+to check that native curves survived each transfer. Keep original channels where possible and layer corrections.
+A declared source without applied motion fails even with a positive review. Use the master for review renders
+before exporting. Scratch HD and Legacy previews also require review. Unchanged completed runs can stay cached.
+
+If no donor fits, omit the mode's source and have a fresh reviewer inspect a representative game-scale motion
+sample **before building the full set**. For example, write `clips/exception-S2.json` as follows. Each exception
+covers one mode with no transfer. The runner checks it before generating clips and again before export.
+Use distinct author and reviewer session IDs and lowercase SHA-256 of actual file bytes throughout.
+
+```json
+{"mode":"S2","clip":"skill2","author":"artist","reviewer":"judge","decision":"allow-no-donor",
+ "gap":"Radial burrow needs six digging legs absent from candidate rigs","notes":"Sample shows all six supports loading",
+ "spec_sha256":"<monster.json>","sample":"burrow.gif","sample_sha256":"<burrow.gif>"}
+```
+
+Before HD or Legacy export and integration, a fresh agent watches synchronized playback beside the stock donor at
+normal speed and gameplay scale. Hold stiff weight transfer, a frozen upper body, missing follow-through, poor
+grounding, event drift or broken death-to-corpse continuity. Stills and event counts alone cannot pass.
+The reviewer writes `clips/review.json` with one entry per mode, including `hd:<clip>` for HD-only actions.
+Use `[]` for no corrections. Samples are work-relative GIF, MP4, WebM or MOV files. Refresh playback and decisions
+after edits. A different reviewer session is required from the author. This adds no owner approval or game check.
+
+```json
+{"author":"artist","master_sha256":"<master.blend>","spec_sha256":"<monster.json>","report_sha256":"<clips/report.json>",
+ "modes":{
+  "WL":{"clip":"walk","reviewer":"judge","decision":"pass","playback":"synchronized-stock-1x-game-scale",
+        "sample":"walk-pair.gif","sample_sha256":"<walk-pair.gif>","notes":"Weight clears the trailing foot",
+        "corrections":["Hand-keyed unmatched forelimbs"]},
+  "S2":{"clip":"skill2","reviewer":"judge","decision":"pass","playback":"1x-game-scale",
+        "sample":"burrow-final.gif","sample_sha256":"<burrow-final.gif>","notes":"Settles before recovery",
+        "corrections":["Six-leg dig"],"exception_sha256":"<clips/exception-S2.json>"}}}
+```
 
 #### Fit and tune the source
 

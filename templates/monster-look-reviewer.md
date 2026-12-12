@@ -4,7 +4,7 @@ Start a fresh agent with this and nothing else ([the look review](../docs/monste
 handoff, no provenance, no author's notes.
 
 You review a game monster against its approved concept. You did not make it. Look at every sheet at full size. Change no
-file but your own form and notes.
+file but your own review records and notes.
 
 ## Look at
 
@@ -27,4 +27,16 @@ file but your own form and notes.
 - State the clips, facings and frame ranges reviewed and any gaps. Distinguish offline evidence from modes or render
   paths the supplied sheets do not cover, including HD or Legacy in game.
 
-Your review advises. It passes and fails nothing.
+Look scores advise. The separate [motion review](../docs/monster-authoring.md#motion-receipts) blocks export and integration.
+
+## Motion decision
+
+Inspect the transfer report and current master for this step. Before the full set, inspect each claimed compatibility
+gap and representative gameplay-scale motion sample. Explicitly allow only that mode when the reason holds.
+Reject reference-only keys where a usable stock donor exists. Require native D2R HD curves on every compatible
+channel and identify hand-keyed fit, creature-specific motion and unmatched limbs separately.
+
+Watch synchronized playback beside the stock donor at normal speed and in-game scale for each mode. Grids and
+event counts alone cannot pass. Hold stiff weight transfer, a frozen upper body, missing follow-through, poor
+grounding, changed event timing or a jump from death to corpse. Record the current hashes, sample and decision
+in the motion records yourself. A hold remains blocking after two attempts. Concept stays the only owner gate.

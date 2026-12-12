@@ -9,8 +9,14 @@ What is finished and what the owner approved (concept approval is the only owner
 - **Concept:** approved on <date> (`concept.approved`); sheets in `concept/`.
 - **Mesh:** <generator, parts kept separate (head, weapon), cleanup done>.
 - **Texture and material:** <baked from the generator / projected; calibrated against <native monster>>.
-- **Rig and clips:** <rest pose, per-mode intent, native HD donor clips or hand-keyed motion and its HD references,
-  first-pass game-size previews, grip and thumb check, frame count/speed/event and HD timing, latest review grids>.
+- **Rig and clips:** <rest pose, grip and thumb check, frame count/speed/event and HD timing, latest review grids>.
+  Keep one row per mode and the [motion receipts](../docs/monster-authoring.md#motion-receipts). Replace these examples.
+
+| Mode | Stock donor and source | Native channels | Authored corrections or compatibility gap | Independent playback |
+|---|---|---|---|---|
+| WL | skeleton1 / walk | pelvis, spine and legs from clips/report.json | unmatched extra arms hand-keyed, grip fitted | clips/review.json, synchronized stock and fitted walk at 1x game scale |
+| S2 | no compatible clip | none | radial burrow needs six digging legs absent from candidate rigs | clips/exception-S2.json on burrow.gif before full set, final S2 in clips/review.json |
+
 - **Game check:** <modes captured in HD and Legacy (`<work>/game/check.json`), or not run yet>.
 
 | What | Where |
@@ -31,7 +37,7 @@ them and repeated the Leoric misses). Tick what is done for the current round, b
 - [ ] Fresh reviewer read each supplied grid at full size after clip changes and checked current evidence before the
   game check. Author answered the notes in provenance.
 - [ ] Owner received the GIF preview after the corresponding review and response, if shown this round.
-- No gates: numbers only say where to look.
+- [ ] Fresh agent passed current motion before export and integration. Record holds and repeat review after edits.
 
 ## Owner rules in force
 

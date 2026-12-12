@@ -124,7 +124,7 @@ def hemisphere(Q):
     return Q
 
 
-def save_source(path, names, parent, bind, clips):
+def save_source(path, names, parent, bind, clips, donor=None, mapped=None):
     """clips: {name: (frames (n,), worlds (n, bones, 4, 4)[, scale channels (n, bones, 3)])}; the worlds are posed
     with every scale channel at 1, the scale channels carried apart."""
     arrays = {"names": np.array(names), "parent": np.array(parent), "bind": np.asarray(bind, float),
@@ -134,6 +134,9 @@ def save_source(path, names, parent, bind, clips):
         arrays["worlds_" + c] = np.asarray(W, float)
         if S and S[0] is not None:
             arrays["scale_" + c] = np.asarray(S[0], float)
+    if donor is not None:
+        arrays["donor"] = donor
+        arrays["mapped"] = names if mapped is None else mapped
     np.savez(path, **arrays)
 
 
@@ -172,7 +175,7 @@ def donor_source(donor, out, wanted=None, fps=25.0):
     """The donor's own clips as a source: posed worlds at every 1/fps of each clip (frames 0..n)."""
     bones, clips = donor_clips(donor, wanted, fps)
     names = [b["name"] for b in bones]
-    save_source(out, names, [b["parent"] for b in bones], [b["world"] for b in bones], clips)
+    save_source(out, names, [b["parent"] for b in bones], [b["world"] for b in bones], clips, donor)
     print("source %s: %d bones, clips %s -> %s" % (donor, len(names), ", ".join(clips), out))
 
 
@@ -333,7 +336,7 @@ def chains_source(donor, out, onto_bind, onto_cls, wanted=None, fps=25.0, ignore
     if pel is None or pel not in bm:
         raise SystemExit("chains: no trunk to map (the target's axial chain or the donor's)")
     res = {c: (fr, chain_retarget(sB, spar, W, tB, tpar, bm, (pel, bm[pel]))) for c, (fr, W) in clips.items()}
-    save_source(out, tn, tpar, tB, res)
+    save_source(out, tn, tpar, tB, res, donor, [tn[i] for i in bm])
     print("source %s by chains onto %d bones (%d mapped; chains %s), clips %s -> %s"
           % (donor, len(tn), len(bm), ", ".join(sorted({tp[c][0] + "_" + tp[c][1] for c in tp})), ", ".join(res), out))
 

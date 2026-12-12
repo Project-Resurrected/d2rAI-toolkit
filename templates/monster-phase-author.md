@@ -35,9 +35,10 @@ and `docs/monster-fidelity-tools.md`. You start with no memory of earlier phases
 - Model + texture: [inspect before rigging](../docs/monster-authoring.md#inspect-before-rigging). Repair open meshes
   while keeping the original material sources, and compare the isolated parts and joins before and after baking.
 - Rig + clips: [direct each mode](../docs/monster-authoring.md#direct-each-mode) from the approved brief. Start at
-  native D2R HD quality with HD donor motion or hand-keyed poses informed by native references. Skip Legacy templates
-  and animated stand-ins. Compare the source and retargeted clip, inspect pose and weights, then hand-tune and re-render
-  the touched clips. Carry the sources, timing and remaining issues into the handoff.
+  the actual native D2R HD curves on every compatible channel. Record the stock donor, source clip, mapped channels,
+  unmatched anatomy and hand corrections per mode. Watching footage alone fails. Obtain an independent exception
+  for each incompatible mode on a game-scale sample before building the set. Supply synchronized normal-speed
+  playback beside stock at game scale for [motion review](../docs/monster-authoring.md#motion-receipts) before export.
 - A toolkit bug or a script a later monster would need: report it to the orchestrator for the toolkit lane and keep
   authoring (work round it in `<work>/src/`).
 - Answer every reviewer note in `provenance.md` before going on: what you changed, or why not.

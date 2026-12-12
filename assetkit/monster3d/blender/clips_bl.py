@@ -39,7 +39,7 @@ import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from assetkit.monster3d import clips, reapply  # noqa: E402
+from assetkit.monster3d import clips, motion, reapply  # noqa: E402
 
 C = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))   # D2R -> Blender, as author_bl.py
 CI = C.inverted()
@@ -202,11 +202,31 @@ def cmd_clips(a):
     report = {"posture": desc["posture"], "gait": desc["gait"], "limbs": [(l["role"], l["side"]) for l in desc["limbs"]],
               "moved_events": [], "clips": {}}
     plan = clips.native_plan(mc) if "--native" in a else {}
-    srcs = {}
+    srcs, mapped, hashes = {}, {}, {}
+    report["spec_sha256"] = motion.sha(Path(a[0]))
+    holds = {m["clip"] for mode, m in clips.hd_modes(mc).items() if mode == "DD"}
+
+    def record(name, selector, donor, source, targets):
+        if donor not in mapped:  # old caches and arbitrary action dumps are usable for study only
+            return
+        paths = {rig.pose.bones[b].path_from_id(p) for b in mapped[donor].intersection(targets)
+                 for p in ("rotation_quaternion", "location", "scale")}
+        keys = motion.curves(bpy.data.actions[name], paths, name in holds)
+        transfers = report["clips"][name].setdefault("transfers", {})
+        # A role override replaces its predecessor even if the new curve happens to match.
+        for previous in transfers.values():
+            previous["curves"] = {k: v for k, v in previous["curves"].items() if k.rsplit("[", 1)[0] not in paths}
+        transfers[selector] = {
+            "donor": donor, "source": source, "sha256": hashes[donor], "curves": keys}
+
     for i, x in enumerate(a):                     # --native <donor>=<src.npz>, once per donor
         if x == "--native":
             d, _, path = a[i + 1].partition("=")
             srcs[d] = reapply.load_source(path)
+            with np.load(path) as cache:
+                if "donor" in cache and str(cache["donor"]) == d and "mapped" in cache:
+                    mapped[d] = set(cache["mapped"])
+                    hashes[d] = motion.sha(Path(path))
     missing = sorted({p["donor"] for p in plan.values()} - set(srcs))
     if missing:
         raise SystemExit("clips: no --native source for donor %s" % ", ".join(missing))
@@ -225,6 +245,7 @@ def cmd_clips(a):
         if name in plan:
             key_native(rig, bones, offs, srcs[plan[name]["donor"]], name, plan[name], skip, posture)
             report["clips"][name] = {"kind": clips.clip_kind(T, name), "native": plan[name]}
+            record(name, "body", plan[name]["donor"], plan[name]["from"], {b.name for b in bones} - skip)
             print("clip", name, "native", plan[name], flush=True)
             continue
         keys = clips.clip_keys(T, desc, name, clips.hd_modes(mc), mc.get("style"), report["moved_events"])
@@ -280,6 +301,7 @@ def cmd_clips(a):
                 d = clips.chain_donor_for_role(mc, role, name, source_clips)
                 key_chain_donor(rig, bones, offs, src, d, bpy.data.actions[name], cb, clips.clip_length(mc, name), loop,
                                 clips.calm_at(clips.calm(mc, name)[0], 0.0), clips.chain_rest_pull(mc, name))
+                record(name, role, donor, d, cb)
                 print("chains", role, name, "<-", donor, d, flush=True)
         report["native_chains"] = role_donors
     for n in report["moved_events"]:
@@ -311,6 +333,11 @@ def cmd_clips(a):
     for mode, m in mc["modes"].items():          # every event frame lies inside its clip
         for f in m.get("events", {}):
             clips.event_check(int(f), int(m["frames"]), m["clip"])
+    for name, entry in report["clips"].items():
+        # Grounding and secondary motion layer over the keyed channels. Fingerprint the fitted result.
+        final = motion.curves(bpy.data.actions[name], hold=name in holds)
+        for transfer in entry.get("transfers", {}).values():
+            transfer["curves"] = {k: final[k] for k in transfer["curves"] if k in final}
     rig.animation_data.action = bpy.data.actions[names[0]]
     bpy.ops.wm.save_mainfile()
     if "--report" in a:
@@ -760,6 +787,10 @@ def secondary_chains(rig, cls, spec, T, ignore=()):
     return out
 
 
+def cmd_curves(a):
+    Path(a[0]).write_text(json.dumps({act.name: motion.curves(act, hold=True) for act in bpy.data.actions}))
+
+
 if __name__ == "__main__":
     a = args()
-    {"clips": cmd_clips, "sheet": cmd_sheet, "dump": cmd_dump, "reapply": cmd_reapply, "bind": cmd_bind}[a[0]](a[1:])
+    {"clips": cmd_clips, "curves": cmd_curves, "sheet": cmd_sheet, "dump": cmd_dump, "reapply": cmd_reapply, "bind": cmd_bind}[a[0]](a[1:])

@@ -212,7 +212,8 @@ class PreviewExport(unittest.TestCase):
             (w.dir / "state.json").write_text("{}")
             (w.dir / "stage").mkdir()
             (w.dir / "stage/final.json").write_text("{}")
-            with mock.patch.object(phases, "_blender") as blender, mock.patch.object(phases, "_author") as author:
+            with mock.patch.object(phases.motion, "check") as check, mock.patch.object(phases, "_blender") as blender, \
+                    mock.patch.object(phases, "_author") as author:
                 legacy = phases.preview_export(w, "legacy", ["A2"])
                 self.assertEqual(blender.call_args.args[2], "render")
                 self.assertEqual(blender.call_args.args[-2:], ("--only", "A2"))
@@ -222,6 +223,7 @@ class PreviewExport(unittest.TestCase):
                 hd = phases.preview_export(w, "hd")
                 self.assertEqual(blender.call_args.args[2], "export")
                 self.assertEqual(author.call_args.args[1], "hd")
+                self.assertEqual(check.call_count, 2)
                 self.assertEqual(blender.call_count, 2)
                 self.assertEqual(author.call_count, 2)
                 with self.assertRaisesRegex(ValueError, "unknown legacy mode"):
