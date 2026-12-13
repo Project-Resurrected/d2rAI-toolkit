@@ -27,6 +27,6 @@ Combat checks: keep god mode with `cheat mongod 0`; turn debug on with `debug_mo
 
 RUNS: one. Stop after it, pass or fail; never repeat a pass.
 
-STOP: proof done, `<N>` minutes without progress, or any crash. Then stop only your own PIDs through `game_ctl`, restore the mod by renaming (test build aside, original back; never copy, move away or overwrite), unlock the slot, and report.
+STOP: proof done, `<N>` minutes without progress, or any crash. Then stop only your own PIDs through `game_ctl`, remove lane-owned temporary overrides, and follow [the project's closeout policy](../docs/testing.md#close-out-a-test-build). Where the project retains verified source builds, record the actual installed SHA and whether it is a candidate or merged. Verify the slot is unlocked and report.
 
 REPORT: one PR comment in words: PASS/FAIL, SHA tested, one line per step with its evidence, crash yes/no, and short findings (what worked or failed in the harness). Send the verdict straight to the orchestrator, not only in a batched done report, then end the turn; never wait for further instructions.

@@ -12,6 +12,7 @@ runs. Everything that needs Windows is behind a function, so the scripts also im
 | `testing/game_ctl.py` | Starts and stops the game in a slot, takes screenshots, sends keys, clicks and console lines. |
 | `testing/game_checks.py` | Runs named in-game checks and writes the results and screenshots. |
 | `testing/release_install.py` | Puts the **published** release into a slot, the way a player gets it. |
+| `testing/slot_finish.py` | Records verified source-build provenance and unlocks a stopped slot that follows a retain-build policy. |
 | `testing/install_target.py` | A mod install script's gate: prints `slot=`, `config=`, `backup=` for `--game`, or `refused: <why>` (exit 2) for the source game, an unlocked or running slot, another config's slot, or a backup folder inside the game. |
 | `testing/warps.py` | Makes `goto` lines for a level's DS1 reference spots, or a markdown doc for a list of levels. |
 | `testing/force_ds1.py` | Test-only: pins a level to one DS1 variant in a slot's installed `lvlprest.txt`. |
@@ -672,7 +673,33 @@ Run the Python scripts below from `<toolkit>/testing/` or use their full paths.
 | Verify savepath | `game_checks.py --module stock_checks run slot-savepath --slot <N>`. `--module` precedes `run`. Plain `modkit install` writes the project save path, not the slot's. |
 | Start and control | `game_ctl.py --slot <N> start`, then `game_ctl.py --slot <N> console "<line>"` (one line at a time). |
 | Smoke check of loader output | `game_checks.py run loader-reports --slot <N>`: asserts `checks.expected_plugins`, reads 1.4.0 monitor reports; exit codes of the game are in `exit-codes.json` (from `game_ctl stop`) and in `results.json` of a run that stopped the game. |
-| Stop and return the slot | `game_ctl.py --slot <N> stop`, restore any [DS1 pin](#pin-a-ds1-variant) or release install, `game_slots.py unlock <N> <lane>`, then `game_slots.py status`. `stop` exits 2 and keeps the lock when a process of the slot survives. |
+| Stop and return the slot | `game_ctl.py --slot <N> stop`, reset any [DS1 pin](#pin-a-ds1-variant) and other lane-owned overrides, then follow [project closeout](#close-out-a-test-build) to unlock. `stop` exits 2 and keeps the lock if a slot process survives. |
+
+### Close out a test build
+
+Hold the manual lock until closeout is complete. Stop only the lane's slot processes and remove or revert exactly the
+temporary overrides the lane introduced. Restore a published release test with [`release_install.py restore`](#test-what-players-get).
+For source builds, follow the project's policy. Without a retain-build policy, restore the original by the same-parent
+renames below and use `game_slots.py unlock <N> <lane>`.
+
+For projects that retain verified source builds, compare the installed files used by the check against the exact built
+source revision after removing overrides. Classify the full installed SHA as `merged` only if it is on the fetched
+upstream development branch. Otherwise record it as `candidate`. A PR head and its squash-merge commit have different
+identities. Use the actual installed SHA even if the PR has since merged.
+
+```sh
+python testing/slot_finish.py --slot <N> --sha <full installed SHA> --kind <candidate or merged> --evidence "<file comparisons or private evidence path>"
+python testing/game_slots.py status
+```
+
+`slot_finish.py` takes the lane's source and file verification as input. It checks lock ownership, stopped state and
+savepaths, writes the latest closeout receipt for that slot under the run's folder, then unlocks. It leaves the installed mod and all backup
+siblings in place. If verification or cleanup fails, keep the lock while reporting or recovering. Restore the named
+backup only for a failed or incomplete installation or an explicit rollback request.
+
+For a forward refresh after merge, fetch the project's development branch and use its verified merged tip. Check that
+it advances the slot's known merged baseline and includes the intended changes, including when a candidate was
+squash-merged. Build, install and verify that exact SHA under the lock before recording it and unlocking.
 
 #### Back up a slot's mod by renaming it
 
@@ -680,8 +707,8 @@ With the slot locked by your lane and its game closed:
 
 1. Rename `<slot>\mods\<Mod>` to an unused sibling in the same `mods` folder, such as `<Mod>.pre-test-<time>`.
 2. Install the test build at `<slot>\mods\<Mod>`.
-3. After testing, with the game closed, rename the test build to an unused sibling (`<Mod>.test-<time>`), then
-   rename the original back to `<Mod>`.
+3. When the closeout policy calls for restore or recovery, with the game closed, rename the test build to an unused
+   sibling (`<Mod>.test-<time>`) if present, then rename the original back to `<Mod>`.
 
 Only rename. Never write over an existing folder, never move the mod to Temp or a central backup folder, and never
 copy and delete. If a rename fails, stop: report where the original, the test build and `<Mod>` are, and change nothing
@@ -692,6 +719,7 @@ pointing where it did. `release_install.py` follows these rules on its own.
 $t = Get-Date -Format yyyyMMdd-HHmmss; $mods = '<slot>\mods'
 Rename-Item "$mods\<Mod>" "<Mod>.pre-test-$t" -ErrorAction Stop   # fails, never overwrites, if the name is taken
 # ... install the test build, test, stop the game ...
+# Run the following renames only when restoring or recovering a slot.
 Rename-Item "$mods\<Mod>" "<Mod>.test-$t" -ErrorAction Stop
 Rename-Item "$mods\<Mod>.pre-test-$t" '<Mod>' -ErrorAction Stop
 ```
