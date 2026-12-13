@@ -930,6 +930,26 @@ What went wrong in real test runs.
 
 ## Troubleshooting
 
+### Offline message after a recent sign-in
+
+If the title screen says you have not been online in the last 30 days, check the launch path first.
+A slot can be a directory junction. Launching through its resolved target can produce this message
+even when the configured slot path reaches character selection.
+
+1. With your named lock and testing config still in effect, check `python testing/game_ctl.py --slot N status`.
+   Replace `N` with your locked slot number. Close only the game you started.
+2. Run `python testing/game_ctl.py --slot N start`. The controller uses the configured slot path for the
+   loader and its working directory. Keep the junction path in the config. Leave the junction itself alone.
+3. If prompted, use `python testing/game_ctl.py --slot N key space`. Confirm the character list and Play
+   button are visible. The loader can report `Startup complete` while the title screen is still open.
+
+If only a launcher fails, compare its logged loader command line and working directory with the
+[working slot launch](../knowledge/d2rloader.md#offline-message-on-a-junction-backed-slot).
+Keep process ownership checks intact. Report the two outcomes separately when testing a launcher.
+If both paths fail, the cause is unconfirmed. Leave account, save and security settings alone.
+
+### Other symptoms
+
 | Symptom | Cause and fix |
 |---|---|
 | `slot 1 is the user's own game ...` | You asked for slot 1. Use a slot from 2 to `game.slot_count`. This is on purpose. |

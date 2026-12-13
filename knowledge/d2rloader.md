@@ -5,6 +5,19 @@ overhaul released to players. Plugin API details: [engine-re.md](engine-re.md) a
 `third_party/PluginSDK`. What the loader and SDK can do, system by system, with the versions they ship:
 [d2rloader-capabilities.md](d2rloader-capabilities.md).
 
+## Offline message on a junction-backed slot
+
+On Windows with D2R 3.4.95032 and Loader/Core 1.4.0-beta, a slot on another drive was
+accessible through a directory junction. Two launches through the configured junction reached
+character selection. Launching the same files through the resolved directory produced the
+30-day offline message. An extended-length path to that directory also failed.
+
+The comparison kept the executable, `-mod` argument, packed archive, plugins, settings and saves
+fixed. The executable path and working directory changed together. This isolates a launch-path
+difference on that setup. It does not establish which path the game checks or how licensing works.
+The [slot controller procedure](../docs/testing.md#offline-message-after-a-recent-sign-in)
+preserves the configured path. A successful controller run proves only that launch route.
+
 ## Threads and UI work
 
 On 1.3.1 with build 93847, upstream observed that waiting on the UI thread for queued game work can deadlock
