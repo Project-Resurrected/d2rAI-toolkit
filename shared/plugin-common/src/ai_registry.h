@@ -32,7 +32,7 @@ inline constexpr int MaxClasses = 8;   // classes per row
 // the row keep D2R's think. `d2rThink` is the rva of D2R's think in that row (rva::AiMephisto, ...): the first
 // registration on a row writes the row's slot with PatchWriteU64, using it as the expected value. Call it from a part's
 // install, never from a think. False when the row is out of range, `think` is null, the slot is not `d2rThink`, or the
-// registry is full.
+// registry is full (LastRefusal says which).
 auto Register(const D2RL::PluginContext* context, int32_t monaiRow, uint64_t d2rThink, int32_t classId,
               ThinkFn think) noexcept -> bool;
 
@@ -47,6 +47,15 @@ auto RegisterAt(const D2RL::PluginContext* context, int32_t monaiRow, uint64_t d
 // install or a console command; the next dispatch sees it.
 using BeforeThinkFn = void (*)(d2r::Unit* unit, int32_t classId) noexcept;
 void SetBeforeThink(BeforeThinkFn before) noexcept;
+
+// Why the last Register* call returned false (one of the Refused* texts), or null after a success: a part's report names
+// the real cause, never a guess.
+inline constexpr const char* RefusedArgs = "a bad row, think or writer";
+inline constexpr const char* RefusedUnresolved = "the AI table or D2R's think did not resolve";
+inline constexpr const char* RefusedNoRow = "no free AI registry row";
+inline constexpr const char* RefusedClasses = "the row has no free class";
+inline constexpr const char* RefusedSlot = "the slot is not D2R's think";
+auto LastRefusal() noexcept -> const char*;
 
 // D2R's own think of a registered row (null for any other row): a registered think calls it for what it leaves to D2R.
 auto Vanilla(int32_t monaiRow) noexcept -> ThinkFn;

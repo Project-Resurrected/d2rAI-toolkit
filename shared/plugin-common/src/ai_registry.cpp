@@ -29,6 +29,12 @@ struct Row {
 // Registration runs serially at install. A live trampoline can dispatch while another class is added.
 Row g_rows[MaxRows];
 std::atomic<BeforeThinkFn> g_before {nullptr};
+const char* g_refusal = nullptr;  // install is serial: the last Register* call's refusal, null after a success
+
+auto Refuse(const char* reason) noexcept -> bool {
+	g_refusal = reason;
+	return false;
+}
 
 template <int K>
 void Trampoline(d2r::Game* game, d2r::Unit* unit, uint8_t* tick) noexcept {
@@ -86,7 +92,7 @@ void Dispatch(int k, d2r::Game* game, d2r::Unit* unit, uint8_t* tick) noexcept {
 auto RegisterWithTable(SlotWriter write, void* user, uint64_t tableRva, int32_t monaiRow, uint64_t d2rThink,
                        ThinkFn vanilla, int32_t classId, ThinkFn think) noexcept -> bool {
 	if (write == nullptr || vanilla == nullptr || monaiRow < 0 || monaiRow >= d2r::rva::AiRows || think == nullptr) {
-		return false;
+		return Refuse(RefusedArgs);
 	}
 	int k = 0;
 	for (; k < MaxRows; ++k) {
@@ -97,12 +103,12 @@ auto RegisterWithTable(SlotWriter write, void* user, uint64_t tableRva, int32_t 
 	}
 	if (k == MaxRows) {
 		plog::Warn("ai registry: no free row for monai %d", monaiRow);
-		return false;
+		return Refuse(RefusedNoRow);
 	}
 	Row& r = g_rows[k];
 	const int count = r.count.load();
 	if (count == MaxClasses) {
-		return false;
+		return Refuse(RefusedClasses);
 	}
 	if (count == 0) {
 		r.vanilla.store(vanilla);
@@ -115,8 +121,9 @@ auto RegisterWithTable(SlotWriter write, void* user, uint64_t tableRva, int32_t 
 	if (count == 0 && !write(Slot(tableRva, monaiRow), d2rThink, Trampolines[k], user)) {
 		r.Clear();
 		plog::Warn("ai registry: monai %d think not swapped (the slot is not D2R's think)", monaiRow);
-		return false;
+		return Refuse(RefusedSlot);
 	}
+	g_refusal = nullptr;
 	plog::Info("ai registry: monai %d class %d -> registered think", monaiRow, classId);
 	return true;
 }
@@ -124,6 +131,10 @@ auto RegisterWithTable(SlotWriter write, void* user, uint64_t tableRva, int32_t 
 auto RegisterWith(SlotWriter write, void* user, int32_t monaiRow, uint64_t d2rThink, ThinkFn vanilla, int32_t classId,
                   ThinkFn think) noexcept -> bool {
 	return RegisterWithTable(write, user, d2r::rva::AiTable, monaiRow, d2rThink, vanilla, classId, think);
+}
+
+auto LastRefusal() noexcept -> const char* {
+	return g_refusal;
 }
 
 void SetBeforeThink(BeforeThinkFn before) noexcept {
@@ -134,11 +145,11 @@ auto RegisterAtWith(SlotWriter write, void* user, const sigscan::Entry& table, i
                     uint64_t d2rThinkAddress, int32_t classId, ThinkFn think) noexcept -> bool {
 	// The image base comes from the entry (address - rva), not from d2r::imageBase, which is 0 off build 93847
 	if (table.state != sigscan::State::Ok || table.address < table.rva) {
-		return false;  // an unresolved entry: touch nothing
+		return Refuse(RefusedUnresolved);  // an unresolved entry: touch nothing
 	}
 	const uint64_t base = table.address - table.rva;
 	if (base == 0 || d2rThinkAddress < base) {
-		return false;
+		return Refuse(RefusedUnresolved);
 	}
 	return RegisterWithTable(write, user, table.rva, monaiRow, d2rThinkAddress - base,
 	                         reinterpret_cast<ThinkFn>(d2rThinkAddress), classId, think);
@@ -148,7 +159,7 @@ auto RegisterAt(const D2RL::PluginContext* context, int32_t monaiRow, uint64_t d
                 ThinkFn think) noexcept -> bool {
 	const sigscan::Entry& table = d2r::sig::AiTable;
 	if (table.state != sigscan::State::Ok || table.address <= table.rva) {
-		return false;  // unresolved, or base 0
+		return Refuse(RefusedUnresolved);  // unresolved, or base 0
 	}
 	Target target {context, table.address - table.rva};
 	return RegisterAtWith(&WriteSlot, &target, table, monaiRow, d2rThinkAddress, classId, think);
@@ -157,7 +168,7 @@ auto RegisterAt(const D2RL::PluginContext* context, int32_t monaiRow, uint64_t d
 auto Register(const D2RL::PluginContext* context, int32_t monaiRow, uint64_t d2rThink, int32_t classId,
               ThinkFn think) noexcept -> bool {
 	if (d2r::imageBase == 0) {
-		return false;  // Bind() refused the image or has not run: touch nothing
+		return Refuse(RefusedUnresolved);  // Bind() refused the image or has not run: touch nothing
 	}
 	Target target {context, d2r::imageBase};
 	return RegisterWith(&WriteSlot, &target, monaiRow, d2rThink, reinterpret_cast<ThinkFn>(d2r::imageBase + d2rThink),
@@ -175,6 +186,7 @@ auto Vanilla(int32_t monaiRow) noexcept -> ThinkFn {
 
 void ResetForTest() noexcept {
 	g_before.store(nullptr);
+	g_refusal = nullptr;
 	for (Row& r : g_rows) {
 		r.Clear();
 	}
