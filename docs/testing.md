@@ -693,7 +693,7 @@ python testing/game_slots.py status
 ```
 
 `slot_finish.py` takes the lane's source and file verification as input. It checks lock ownership, stopped state and
-savepaths, writes a historical receipt under the run's folder, then unlocks. It leaves the installed mod and all backup
+savepaths, writes the latest closeout receipt for that slot under the run's folder, then unlocks. It leaves the installed mod and all backup
 siblings in place. If verification or cleanup fails, keep the lock while reporting or recovering. Restore the named
 backup only for a failed or incomplete installation or an explicit rollback request.
 
