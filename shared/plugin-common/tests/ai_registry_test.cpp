@@ -58,6 +58,7 @@ int main() {
 	Check(!RegisterWith(&Write, &w, d2r::rva::AiRows, 0x5b1ca0, &D2rThink, 5, &PortA), "a row past monai.txt is refused");
 	Check(!RegisterWith(&Write, &w, 3, 0x5b1ca0, &D2rThink, 5, nullptr), "a null think is refused");
 	Check(w.count == 0, "refused registrations write no slot");
+	Check(LastRefusal() == RefusedArgs, "a bad argument reports its reason");
 
 	const auto writeAndDispatch = [](uint64_t, uint64_t, ThinkFn trampoline, void*) noexcept -> bool {
 		const bool hasVanilla = Vanilla(3) == &D2rThink;
@@ -94,6 +95,7 @@ int main() {
 	w.accept = false;
 	Check(!RegisterWith(&Write, &w, 9, 0x5c8d40, &D2rThink, 5, &PortA), "a slot that is not D2R's think refuses the write");
 	Check(Vanilla(9) == nullptr, "a refused row is not registered");
+	Check(LastRefusal() == RefusedSlot, "a refused slot write reports the slot");
 	w.accept = true;
 	Check(RegisterWith(&Write, &w, 9, 0x5c8d40, &D2rThink, 6, &PortB), "a refused row can be retried");
 	Check(w.count == 3, "the retry patches the slot again");
@@ -109,12 +111,16 @@ int main() {
 	}
 	Check(full, "MaxRows rows register");
 	Check(!RegisterWith(&Write, &w, MaxRows, 0x5b1ca0, &D2rThink, 5, &PortA), "one row too many is refused");
+	Check(LastRefusal() == RefusedNoRow, "a full registry reports no free row, not the slot");
+	Check(RegisterWith(&Write, &w, 0, 0x5b1ca0, &D2rThink, 6, &PortA) && LastRefusal() == nullptr,
+	      "a success clears the refusal");
 	ResetForTest();
 	bool classes = true;
 	for (int c = 0; c < MaxClasses; ++c) {
 		classes = RegisterWith(&Write, &w, 1, 0x5b1ca0, &D2rThink, c, &PortA) && classes;
 	}
 	Check(classes && !RegisterWith(&Write, &w, 1, 0x5b1ca0, &D2rThink, 99, &PortA), "MaxClasses classes per row, no more");
+	Check(LastRefusal() == RefusedClasses, "a full row reports no free class");
 
 	// The table passed in, 32 rows, and the before-think callback
 	ResetForTest();
@@ -136,6 +142,7 @@ int main() {
 	Check(g_calls[1] == 100 + 5 + 1, "the callback runs before a registered think, not before D2R's");
 	SetBeforeThink(nullptr);
 	Check(!RegisterAt(nullptr, 3, 0x1000, 5, &PortA), "RegisterAt refuses when its table entry did not resolve");
+	Check(LastRefusal() == RefusedUnresolved, "an unresolved table reports it");
 
 	// By signature entry: the base comes from the entry, with d2r::imageBase still 0 (an image Bind() did not accept)
 	ResetForTest();
