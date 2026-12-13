@@ -593,6 +593,32 @@ def restore_plugin_dlls(cfg: tc.Config, n: int, out=print) -> list[str]:
     return got
 
 
+def savepath_problems(cfg: tc.Config, slot: int) -> list[str]:
+    """What is wrong with the slot's modinfo files' `savepath`, as short messages; an empty list means all is right."""
+    want = cfg.save_name(slot) + "/"
+    found, problems = 0, []
+    for path in cfg.modinfo_paths(slot):
+        if not os.path.isfile(path):
+            if os.path.isdir(os.path.dirname(path)):
+                found += 1
+                problems.append(f"{path}: missing (its folder exists; slot_install.py or game_slots.py sync writes it)")
+            continue
+        found += 1
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                got = json.load(f).get("savepath")
+        except (OSError, ValueError, AttributeError) as e:
+            problems.append(f"{path}: cannot read ({e})")
+            continue
+        if not isinstance(got, str) or got.replace("\\", "/").rstrip().casefold() != want.casefold():
+            problems.append(f"{path}: savepath is {got!r}, slot {slot} wants {want!r}")
+    if not found:
+        looked = cfg.modinfo_paths(slot)
+        where = ("looked for " + ", ".join(looked)) if looked else "mod.modinfo_files is empty"
+        problems.append(f"no modinfo file in slot {slot}: {where}")
+    return problems
+
+
 def set_savepath(cfg: tc.Config, n: int) -> list[str]:
     """Point the mod's modinfo.json file(s) at this slot's own save folder. Only existing files are updated
     (other keys are kept); a missing file is made when its folder exists. Returns the files written."""
