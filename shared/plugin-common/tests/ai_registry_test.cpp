@@ -116,18 +116,18 @@ int main() {
 	}
 	Check(classes && !RegisterWith(&Write, &w, 1, 0x5b1ca0, &D2rThink, 99, &PortA), "MaxClasses classes per row, no more");
 
-	// The table passed in, 16 rows, and the before-think callback
+	// The table passed in, 32 rows, and the before-think callback
 	ResetForTest();
 	Check(RegisterWithTable(&Write, &w, 0x2000, 4, 0x5b1ca0, &D2rThink, 5, &PortA) &&
 	          w.slot == 0x2000 + 4u * d2r::rva::AiRowSize,
 	      "RegisterWithTable writes the slot in the given table");
-	Check(MaxRows == 16, "sixteen rows");
+	Check(MaxRows == 32, "thirty-two rows");
 	ResetForTest();
-	bool all16 = true;
+	bool allRows = true;
 	for (int row = 0; row < MaxRows; ++row) {
-		all16 = RegisterWith(&Write, &w, row, 0x5b1ca0, &D2rThink, 5, &PortA) && all16;
+		allRows = RegisterWith(&Write, &w, row, 0x5b1ca0, &D2rThink, 5, &PortA) && allRows;
 	}
-	Check(all16 && Vanilla(MaxRows - 1) == &D2rThink, "all 16 rows register, the last included");
+	Check(allRows && Vanilla(MaxRows - 1) == &D2rThink, "all 32 rows register, the last included");
 	g_calls[1] = 0;
 	SetBeforeThink([](d2r::Unit*, int32_t classId) noexcept { g_calls[1] += 100 + classId; });
 	FakeUnit c(1, 5), d(1, 9);
