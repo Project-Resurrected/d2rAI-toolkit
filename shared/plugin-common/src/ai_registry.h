@@ -25,7 +25,7 @@ namespace ai_registry {
 // A think function, D2R's signature: (game, unit, tick). The tick's fields are d2r::rva::AiTick*.
 using ThinkFn = void (*)(d2r::Game* game, d2r::Unit* unit, uint8_t* tick) noexcept;
 
-inline constexpr int MaxRows = 16;     // monai rows one plugin can take over
+inline constexpr int MaxRows = 32;     // monai rows one plugin can take over
 inline constexpr int MaxClasses = 8;   // classes per row
 
 // Runs `think` instead of D2R's think of monai row `monaiRow` for monsters of monstats class `classId`; other classes on
