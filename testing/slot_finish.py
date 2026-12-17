@@ -2,21 +2,20 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import re
 import sys
-import tempfile
 from pathlib import Path
 
 import force_ds1
 import game_slots
 import release_install
+import slot_install
 import testing_config as tc
 
 
-def finish(cfg: tc.Config, n: int, sha: str, kind: str, evidence: str, owner: str) -> Path:
-    """Record the lane's verification evidence before releasing its manual lock."""
+def finish(cfg: tc.Config, n: int, sha: str, kind: str, evidence: str, owner: str, log=print) -> Path:
+    """Record the lane's verification evidence, delete the run's recorded rollback mod folder, then unlock."""
     n = release_install.check_slot(cfg, n, owner)
     if not re.fullmatch(r"[0-9a-f]{40}", sha) or kind not in ("candidate", "merged") or not evidence.strip():
         raise game_slots.SlotError("give a full Git SHA, candidate or merged, and installed-file evidence")
@@ -28,21 +27,14 @@ def finish(cfg: tc.Config, n: int, sha: str, kind: str, evidence: str, owner: st
     problems = game_slots.savepath_problems(cfg, n)
     if problems:
         raise game_slots.SlotError("; ".join(problems))
+    rollback = slot_install.recorded_rollback(cfg, n, owner)  # proven before anything is written or deleted
 
-    run = Path(cfg.run_dir(owner))
-    run.mkdir(parents=True, exist_ok=True)
-    receipt = run / f"slot-{n}-retained.json"
+    receipt = Path(cfg.run_dir(owner)) / f"slot-{n}-retained.json"
     record = {"slot": n, "mod": cfg.mod_folder(), "owner": owner, "sha": sha, "kind": kind, "evidence": evidence}
-    temp = None
-    try:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=run, delete=False) as f:
-            temp = Path(f.name)
-            json.dump(record, f, indent=2)
-            f.write("\n")
-        temp.replace(receipt)
-    finally:
-        if temp is not None:
-            temp.unlink(missing_ok=True)
+    slot_install.write_json(receipt, record)
+    slot_install.remove_rollback(cfg, n, owner, rollback)
+    if rollback:
+        log(f"deleted the run's rollback mod folder {rollback}")
 
     ok, message = game_slots.release(cfg, n, owner, manual=True)
     if not ok:

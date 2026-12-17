@@ -12,7 +12,7 @@ runs. Everything that needs Windows is behind a function, so the scripts also im
 | `testing/game_ctl.py` | Starts and stops the game in a slot, takes screenshots, sends keys, clicks and console lines. |
 | `testing/game_checks.py` | Runs named in-game checks and writes the results and screenshots. |
 | `testing/release_install.py` | Puts the **published** release into a slot, the way a player gets it. |
-| `testing/slot_finish.py` | Records verified source-build provenance and unlocks a stopped slot that follows a retain-build policy. |
+| `testing/slot_finish.py` | Records verified source-build provenance, deletes the run's recorded rollback mod folder and unlocks a stopped slot that follows a retain-build policy. |
 | `testing/install_target.py` | A mod install script's gate: prints `slot=`, `config=`, `backup=` for `--game`, or `refused: <why>` (exit 2) for the source game, an unlocked or running slot, another config's slot, or a backup folder inside the game. |
 | `testing/warps.py` | Makes `goto` lines for a level's DS1 reference spots, or a markdown doc for a list of levels. |
 | `testing/force_ds1.py` | Test-only: pins a level to one DS1 variant in a slot's installed `lvlprest.txt`. |
@@ -668,8 +668,8 @@ Run the Python scripts below from `<toolkit>/testing/` or use their full paths.
 |---|---|
 | Choose and lock one allowed slot | `game_slots.py status`, then `game_slots.py lock <N> <lane> --wait 0` |
 | Check ownership before installing or stopping | `game_slots.py check <N> <lane>` |
-| Back up the slot's mod | [Rename it in place](#back-up-a-slots-mod-by-renaming-it) before installing a whole test build (`slot_install.py`, or `install_plugins.ps1 -Data`). A plugin-only install goes into the existing mod: do not rename it away first. |
-| Install built mod | `slot_install.py --slot <N> <project>`. For plugin-only use `powershell -ExecutionPolicy Bypass -File <toolkit>/tools/install_plugins.ps1 -Game <N> -Project <mod> -Plugins <name>`. For releases see [Test what players get](#test-what-players-get). |
+| Back up the slot's mod | `slot_install.py --rollback` [renames it in place](#back-up-a-slots-mod-by-renaming-it) and records it; before `install_plugins.ps1 -Data`, rename it by hand. A plugin-only install goes into the existing mod: do not rename it away first. |
+| Install built mod | `slot_install.py --slot <N> --rollback <project>`. For plugin-only use `powershell -ExecutionPolicy Bypass -File <toolkit>/tools/install_plugins.ps1 -Game <N> -Project <mod> -Plugins <name>`. For releases see [Test what players get](#test-what-players-get). |
 | Verify savepath | `game_checks.py --module stock_checks run slot-savepath --slot <N>`. `--module` precedes `run`. Plain `modkit install` writes the project save path, not the slot's. |
 | Start and control | `game_ctl.py --slot <N> start`, then `game_ctl.py --slot <N> console "<line>"` (one line at a time). |
 | Smoke check of loader output | `game_checks.py run loader-reports --slot <N>`: asserts `checks.expected_plugins`, reads 1.4.0 monitor reports; exit codes of the game are in `exit-codes.json` (from `game_ctl stop`) and in `results.json` of a run that stopped the game. |
@@ -693,9 +693,14 @@ python testing/game_slots.py status
 ```
 
 `slot_finish.py` takes the lane's source and file verification as input. It checks lock ownership, stopped state and
-savepaths, writes the latest closeout receipt for that slot under the run's folder, then unlocks. It leaves the installed mod and all backup
-siblings in place. If verification or cleanup fails, keep the lock while reporting or recovering. Restore the named
-backup only for a failed or incomplete installation or an explicit rollback request.
+savepaths, writes the latest closeout receipt for that slot under the run's folder, deletes the rollback mod folder
+that `slot_install.py --rollback` recorded for this run and slot, then unlocks. It keeps the installed mod and every other
+sibling folder. It deletes nothing it cannot prove: the record must name this slot, run and mod, a `<Mod>.pre-test-*`
+sibling of the live mod folder, and the same folder (file id) that was renamed aside; a junction or link is refused, and
+links inside the rollback are removed without entering them. If a check, the proof or the deletion fails it exits 2,
+deletes nothing more and keeps the lock: fix what it names and run it again. If verification fails, do not run it:
+rename the recorded rollback (printed by `slot_install.py`, and in `slot-<N>-rollback.json` in the run's folder) back
+to `<Mod>` as below. A rollback that is already gone is not needed: closeout just drops its record.
 
 For a forward refresh after merge, fetch the project's development branch and use its verified merged tip. Check that
 it advances the slot's known merged baseline and includes the intended changes, including when a candidate was
@@ -703,7 +708,9 @@ squash-merged. Build, install and verify that exact SHA under the lock before re
 
 #### Back up a slot's mod by renaming it
 
-With the slot locked by your lane and its game closed:
+`slot_install.py --rollback` does step 1 and records the folder, once per run (a reinstall in the same run keeps the
+first rollback); `slot_finish.py` deletes it after a verified closeout. By hand, with the slot locked by your lane and
+its game closed:
 
 1. Rename `<slot>\mods\<Mod>` to an unused sibling in the same `mods` folder, such as `<Mod>.pre-test-<time>`.
 2. Install the test build at `<slot>\mods\<Mod>`.

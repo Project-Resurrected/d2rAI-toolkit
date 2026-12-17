@@ -19,8 +19,8 @@ Windows is needed to run the game; everything else (locks, config, checks, relea
 | `stock_checks.py` | Stock checks for any mod (`slot-savepath`: each modinfo savepath is the slot's own save folder). List it in `checks.modules` to use it. |
 | `slot_registry.py` | The slot-to-owner table (`~/.d2r-modkit/slots.toml`, machine config): which project may lock which slot. |
 | `warps.py` | `goto` lines (and a markdown doc for a list of levels) for a DS1 map's centre, waypoints and boss presets. |
-| `slot_install.py` | Installs a built mod project into a slot (`modkit install`), keeping the slot's own savepath. |
-| `slot_finish.py` | Records a verified retained source build under the lane's run folder and unlocks the stopped slot. |
+| `slot_install.py` | Installs a built mod project into a slot (`modkit install`), keeping the slot's own savepath; `--rollback` first renames the mod folder aside and records it for the run. |
+| `slot_finish.py` | Records a verified retained source build under the lane's run folder, deletes the run's recorded rollback mod folder (`slot_install.py --rollback`) and unlocks the stopped slot. |
 | `force_ds1.py` | Test-only: pins a level to one DS1 variant in a slot's installed `lvlprest.txt`, so a warp lands on the preset under test. |
 | `unit_probe.py` | Reads the client's units (monsters, missiles) from a running game, read-only, using the build 93847 layout by default or a verified consumer layout. |
 | `missile_sweep.py` | Live layer of `assetkit.fx.missile_audit`: fires every missile with legacy art next to the player (owner player and monster) through the test-only `plugins/missile-sweep` plugin, compares HD and legacy frames and writes `missile_sweep.json` (`visible`, `missing-hd`, `no-legacy`, `inconclusive`); `missile_audit --live` merges it. The plugin is never shipped: copy it into a locked slot and remove it after. |
