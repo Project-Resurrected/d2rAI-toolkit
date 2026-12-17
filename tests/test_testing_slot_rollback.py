@@ -114,6 +114,9 @@ class RollbackTests(unittest.TestCase):
         self.assertEqual(self.finish(), 2)
         self.record().write_text("{")
         self.assertEqual(self.finish(), 2)
+        self.assertEqual(si.main(["--slot", "3", "--rollback", str(self.project)]), 2)  # never installs unbacked
+        self.assertFalse(Path(sf.slot_install.rollback_file(self.cfg, 3, "lane")).with_name("slot-3-retained.json")
+                         .exists())  # a failed proof writes no receipt
         self.assertTrue(rollback.is_dir() and (self.t / "moved/old.txt").is_file() and self.live.is_dir())
         self.assertEqual(gs.lock_info(self.cfg, 3).owner, "lane")
 

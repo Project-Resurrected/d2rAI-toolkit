@@ -668,7 +668,7 @@ Run the Python scripts below from `<toolkit>/testing/` or use their full paths.
 |---|---|
 | Choose and lock one allowed slot | `game_slots.py status`, then `game_slots.py lock <N> <lane> --wait 0` |
 | Check ownership before installing or stopping | `game_slots.py check <N> <lane>` |
-| Back up the slot's mod | `slot_install.py --rollback` [renames it in place](#back-up-a-slots-mod-by-renaming-it) and records it. A plugin-only install goes into the existing mod: do not rename it away first. |
+| Back up the slot's mod | `slot_install.py --rollback` [renames it in place](#back-up-a-slots-mod-by-renaming-it) and records it; before `install_plugins.ps1 -Data`, rename it by hand. A plugin-only install goes into the existing mod: do not rename it away first. |
 | Install built mod | `slot_install.py --slot <N> --rollback <project>`. For plugin-only use `powershell -ExecutionPolicy Bypass -File <toolkit>/tools/install_plugins.ps1 -Game <N> -Project <mod> -Plugins <name>`. For releases see [Test what players get](#test-what-players-get). |
 | Verify savepath | `game_checks.py --module stock_checks run slot-savepath --slot <N>`. `--module` precedes `run`. Plain `modkit install` writes the project save path, not the slot's. |
 | Start and control | `game_ctl.py --slot <N> start`, then `game_ctl.py --slot <N> console "<line>"` (one line at a time). |

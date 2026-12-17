@@ -62,10 +62,9 @@ def folder_id(path: str) -> list[int]:
 def keep_rollback(cfg: tc.Config, n: int, owner: str) -> str | None:
     """Rename the slot's mod folder aside and record it, once per run: a reinstall in the same run keeps the first."""
     rec = rollback_file(cfg, n, owner)
-    if rec.exists():
-        path = json.loads(rec.read_text("utf-8")).get("path")
-        if path and os.path.lexists(path):
-            return path
+    path = recorded_rollback(cfg, n, owner)  # refuses a record it cannot prove rather than install without a backup
+    if path:
+        return path
     mod = cfg.mod_dir(n)
     if not os.path.lexists(mod):
         return None
@@ -105,7 +104,9 @@ def recorded_rollback(cfg: tc.Config, n: int, owner: str) -> str | None:
 
 def remove_rollback(cfg: tc.Config, n: int, owner: str, path: str | None) -> None:
     """Delete the proven rollback folder (links inside are unlinked, never entered), then its record."""
-    def writable(func, p, _exc):  # read-only files block deletion on Windows
+    def writable(func, p, exc):  # read-only files block deletion on Windows; a link's target is never touched
+        if os.path.islink(p) or os.path.isjunction(p):
+            raise exc
         os.chmod(p, stat.S_IWRITE)
         func(p)
 
