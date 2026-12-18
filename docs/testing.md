@@ -668,8 +668,8 @@ Run the Python scripts below from `<toolkit>/testing/` or use their full paths.
 |---|---|
 | Choose and lock one allowed slot | `game_slots.py status`, then `game_slots.py lock <N> <lane> --wait 0` |
 | Check ownership before installing or stopping | `game_slots.py check <N> <lane>` |
-| Back up the slot's mod | `slot_install.py --rollback` [renames it in place](#back-up-a-slots-mod-by-renaming-it) and records it; before `install_plugins.ps1 -Data`, rename it by hand. A plugin-only install goes into the existing mod: do not rename it away first. |
-| Install built mod | `slot_install.py --slot <N> --rollback <project>`. For plugin-only use `powershell -ExecutionPolicy Bypass -File <toolkit>/tools/install_plugins.ps1 -Game <N> -Project <mod> -Plugins <name>`. For releases see [Test what players get](#test-what-players-get). |
+| Back up the slot's mod | Never on a [disposable slot](#disposable-slots). Otherwise `slot_install.py --rollback` [renames it in place](#back-up-a-slots-mod-by-renaming-it) and records it; before `install_plugins.ps1 -Data`, rename it by hand. A plugin-only install goes into the existing mod: do not rename it away first. |
+| Install built mod | `slot_install.py --slot <N> <project>` (add `--rollback` for a backup; ignored on a disposable slot). For plugin-only use `powershell -ExecutionPolicy Bypass -File <toolkit>/tools/install_plugins.ps1 -Game <N> -Project <mod> -Plugins <name>`. For releases see [Test what players get](#test-what-players-get). |
 | Verify savepath | `game_checks.py --module stock_checks run slot-savepath --slot <N>`. `--module` precedes `run`. Plain `modkit install` writes the project save path, not the slot's. |
 | Start and control | `game_ctl.py --slot <N> start`, then `game_ctl.py --slot <N> console "<line>"` (one line at a time). |
 | Smoke check of loader output | `game_checks.py run loader-reports --slot <N>`: asserts `checks.expected_plugins`, reads 1.4.0 monitor reports; exit codes of the game are in `exit-codes.json` (from `game_ctl stop`) and in `results.json` of a run that stopped the game. |
@@ -680,7 +680,8 @@ Run the Python scripts below from `<toolkit>/testing/` or use their full paths.
 Hold the manual lock until closeout is complete. Stop only the lane's slot processes and remove or revert exactly the
 temporary overrides the lane introduced. Restore a published release test with [`release_install.py restore`](#test-what-players-get).
 For source builds, follow the project's policy. Without a retain-build policy, restore the original by the same-parent
-renames below and use `game_slots.py unlock <N> <lane>`.
+renames below and use `game_slots.py unlock <N> <lane>`. A [disposable slot](#disposable-slots) has no original to
+restore: closeout leaves the tested build installed.
 
 For projects that retain verified source builds, compare the installed files used by the check against the exact built
 source revision after removing overrides. Classify the full installed SHA as `merged` only if it is on the fetched
@@ -705,6 +706,30 @@ to `<Mod>` as below. A rollback that is already gone is not needed: closeout jus
 For a forward refresh after merge, fetch the project's development branch and use its verified merged tip. Check that
 it advances the slot's known merged baseline and includes the intended changes, including when a candidate was
 squash-merged. Build, install and verify that exact SHA under the lock before recording it and unlocking.
+
+#### Disposable slots
+
+Set `disposable_slots = true` in the testing config's `[game]` table for a project whose slots are disposable QA slots
+that retain the verified build. Then no test install keeps a full-mod backup: `slot_install.py` ignores `--rollback`,
+nothing is renamed aside and closeout restores nothing. Every slot install replaces the mod in place: it writes only
+what differs from the build, removes the rest, and removes a link or junction inside `<Mod>.mpq/data` as a link, never
+entering or changing its target (a mod's install step links its shared caches again afterwards). Any other path the
+install writes (`modinfo.json`, `d2rloader/` and its files, the plugin DLLs) that is a link is refused in preflight. Saves, the loader config and
+the slot's other folders are untouched.
+
+- **Preflight.** The lock, the stopped game, `mod.json`, the built `out/data`, the plugin DLLs, the string namespace and
+  links on the paths the install writes are all checked before anything is written. A refusal exits 2 and leaves the
+  installed mod as it was.
+- **Failed install.** If the install stops part way (a file in use, a full disk) `slot_install.py` exits 2, names the
+  slot and the cause and keeps the lock; the mod may hold part of the new build. Fix the cause and run it again with a
+  verified build, the same one or the last verified one from its source or build output: it rewrites only what differs.
+  Never restore an old backup for this.
+- **Closeout.** Leave the tested build installed. Record it with `slot_finish.py`, stop only the lane's processes, and
+  unlock. Do not reinstall or refresh the slot as part of closeout; a later task that needs another build installs it.
+  Older backup folders stay where they are.
+
+`release_install.py` is a separate, explicit player-package check: its `install` still renames the mod aside so
+`restore` can put it back.
 
 #### Back up a slot's mod by renaming it
 

@@ -8,9 +8,14 @@ on the project's save folder instead of its own. This runs `modkit install` into
 `<saves.slot_name>/` (for example `MyMod-s2/`), on a fresh install and on every reinstall, and (with
 loader.set_default_mod, as `game_slots.py setup` does) makes the slot's loader start this mod.
 
---rollback first renames the slot's mod folder aside once per run (`<Mod>.pre-test-<time>`, same `mods` folder) and
-records it under the run's folder (`slot-<N>-rollback.json`, with the folder's file id). `slot_finish.py` deletes exactly
-that folder after a verified closeout; on a failed or incomplete test, rename it back to `<Mod>` (docs/testing.md).
+The install replaces the slot's mod in place: it writes only what differs from the build, removes the rest, and
+removes a link or junction inside `<Mod>.mpq/data` as a link, never entering its target; any other path it writes
+that is a link is refused before anything changes. With game.disposable_slots no backup
+is ever kept and --rollback is ignored: a failed install keeps the lock and is recovered by running this again with a
+verified build. Otherwise --rollback first renames the slot's mod folder aside once per run (`<Mod>.pre-test-<time>`,
+same `mods` folder) and records it under the run's folder (`slot-<N>-rollback.json`, with the folder's file id).
+`slot_finish.py` deletes exactly that folder after a verified closeout; on a failed or incomplete test, rename it back
+to `<Mod>` (docs/testing.md).
 
 Refuses: slot 1, a slot not locked by MODKIT_RUN, a slot whose game runs, and a project whose mod.json name is not
 mod.folder. Games in other slots may keep running (plain `modkit install` refuses while any game runs).
@@ -32,7 +37,7 @@ sys.path.insert(0, os.path.dirname(HERE))  # the toolkit root, for modkit
 import game_slots  # noqa: E402
 import release_install  # noqa: E402
 import testing_config as tc  # noqa: E402
-from modkit.install import install as modkit_install  # noqa: E402
+from modkit.install import install as modkit_install, preflight  # noqa: E402
 
 
 def write_json(path: Path, record: dict) -> None:
@@ -125,14 +130,22 @@ def install(cfg: tc.Config, n: int, project: str, owner: str | None = None, roll
     name = json.loads(Path(project, "mod.json").read_text("utf-8"))["name"]
     if name != cfg.mod_folder():
         raise game_slots.SlotError(f"{project} is mod {name!r} but mod.folder is {cfg.mod_folder()!r}")
-    kept = keep_rollback(cfg, n, owner or tc.env_run()) if rollback else None
+    preflight(Path(project), Path(cfg.slot_dir(n)))  # a refusal here leaves the slot's mod as it was
+    disposable = cfg["game"]["disposable_slots"]  # such slots never keep a full-mod backup (#687)
+    kept = keep_rollback(cfg, n, owner or tc.env_run()) if rollback and not disposable else None
     savepath = cfg.save_name(n) + "/"
-    msg = modkit_install(Path(project), Path(cfg.slot_dir(n)), savepath=savepath, check_running=False)
-    if cfg["loader"]["set_default_mod"]:  # as setup does: the slot launches the mod just installed
-        game_slots.set_loader_value(cfg, n, cfg["loader"]["default_mod_key"], cfg.mod_folder())
-    game_slots.prepare_save_dir(cfg, n)  # also skips D2R's first-run screens
-    game_slots.set_legacy_graphics_keybind(cfg, n)
-    return f"{msg}; savepath {savepath}" + (f"; rollback {kept}" if kept else "")
+    try:
+        msg = modkit_install(Path(project), Path(cfg.slot_dir(n)), savepath=savepath, check_running=False)
+        if cfg["loader"]["set_default_mod"]:  # as setup does: the slot launches the mod just installed
+            game_slots.set_loader_value(cfg, n, cfg["loader"]["default_mod_key"], cfg.mod_folder())
+        game_slots.prepare_save_dir(cfg, n)  # also skips D2R's first-run screens
+        game_slots.set_legacy_graphics_keybind(cfg, n)
+    except OSError as e:  # mid-install: the mod or the slot's settings may be part done
+        raise game_slots.SlotError(f"install into slot {n} stopped part way ({e}); {cfg.mod_dir(n)} or the slot's "
+                                   f"loader and save settings may be part done. Slot {n} stays locked: fix the cause and run slot_install.py again "
+                                   f"with a verified build, which rewrites only what differs") from None
+    return (f"{msg}; savepath {savepath}" + (f"; rollback {kept}" if kept else "")
+            + ("; no backup kept (game.disposable_slots)" if disposable else ""))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -140,7 +153,8 @@ def main(argv: list[str] | None = None) -> int:
     tc.add_config_arg(ap)
     ap.add_argument("--slot", type=int, default=tc.env_slot(), help="slot number (default MODKIT_SLOT)")
     ap.add_argument("--rollback", action="store_true",
-                    help="rename the slot's mod folder aside once per run; slot_finish.py deletes it")
+                    help="rename the slot's mod folder aside once per run; slot_finish.py deletes it. "
+                         "Ignored with game.disposable_slots")
     ap.add_argument("project", help="mod project folder (built: out/data exists)")
     a = ap.parse_args(argv)
     if a.slot is None:
@@ -149,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         print(install(tc.load(a.config), a.slot, a.project, rollback=a.rollback))
     except (tc.ConfigError, game_slots.SlotError, release_install.ReleaseError, FileNotFoundError,
-            RuntimeError, OSError) as e:
+            RuntimeError, OSError, ValueError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
     return 0

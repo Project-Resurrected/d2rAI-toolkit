@@ -44,6 +44,7 @@ DEFAULTS: dict[str, Any] = {
         "link_dirs": ["Data"],          # top-level folders that may be hard-linked (read-only game data)
         "exclude": ["Logs"],            # names or paths ("d2rloader/plugins") not copied into a slot
         "mods_policy": "skip",          # "skip": the mods folder is not copied (the installer fills it); "copy"
+        "disposable_slots": False,      # true: test installs replace the mod in place and never keep a full-mod backup
     },
     "mod": {
         "name": "My Mod",
@@ -213,6 +214,8 @@ class Config:
             raise ConfigError('game.copy_mode must be "copy" or "hardlink"')
         if g["mods_policy"] not in ("skip", "copy"):
             raise ConfigError('game.mods_policy must be "skip" or "copy"')
+        if not isinstance(g["disposable_slots"], bool):
+            raise ConfigError("game.disposable_slots must be true or false")
         if "{slot}" not in g["slot_dir_template"]:
             raise ConfigError("game.slot_dir_template must contain {slot}")
         if "{slot}" not in self.data["saves"]["slot_name"]:
