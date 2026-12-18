@@ -112,8 +112,11 @@ def preflight(project: Path, game: Path) -> tuple[dict, list[Path], str | None]:
     for dll in dlls:
         if not dll.exists():
             raise FileNotFoundError(f"plugin {dll} missing: build it first (plugin-template/build.ps1)")
-    root = game / "mods" / name
-    for p in (root, root / f"{name}.mpq", root / f"{name}.mpq" / "data"):
+    root, mpq, d2rl = game / "mods" / name, game / "mods" / name / f"{name}.mpq", game / "mods" / name / "d2rloader"
+    written = [root, mpq, mpq / "data", mpq / "modinfo.json", root / "modinfo.json", d2rl, d2rl / "metadata.json",
+               *(d2rl / sub for sub in ("config", "plugins", "patches")), d2rl / "config" / "d2rloader.toml",
+               *(d2rl / "plugins" / dll.name for dll in dlls)]
+    for p in written:  # every path the install writes, so nothing is written through a link into its target
         if is_link(p):
             raise RuntimeError(f"{p} is a link or junction: not installing through it")
     return mod, dlls, ns

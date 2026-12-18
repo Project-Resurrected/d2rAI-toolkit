@@ -9,7 +9,8 @@ on the project's save folder instead of its own. This runs `modkit install` into
 loader.set_default_mod, as `game_slots.py setup` does) makes the slot's loader start this mod.
 
 The install replaces the slot's mod in place: it writes only what differs from the build, removes the rest, and
-removes a link or junction inside the mod as a link, never entering its target. With game.disposable_slots no backup
+removes a link or junction inside `<Mod>.mpq/data` as a link, never entering its target; any other path it writes
+that is a link is refused before anything changes. With game.disposable_slots no backup
 is ever kept and --rollback is ignored: a failed install keeps the lock and is recovered by running this again with a
 verified build. Otherwise --rollback first renames the slot's mod folder aside once per run (`<Mod>.pre-test-<time>`,
 same `mods` folder) and records it under the run's folder (`slot-<N>-rollback.json`, with the folder's file id).
@@ -139,9 +140,9 @@ def install(cfg: tc.Config, n: int, project: str, owner: str | None = None, roll
             game_slots.set_loader_value(cfg, n, cfg["loader"]["default_mod_key"], cfg.mod_folder())
         game_slots.prepare_save_dir(cfg, n)  # also skips D2R's first-run screens
         game_slots.set_legacy_graphics_keybind(cfg, n)
-    except OSError as e:  # mid-install: the mod may hold part of the new build
-        raise game_slots.SlotError(f"install into slot {n} stopped part way ({e}); {cfg.mod_dir(n)} may hold part of "
-                                   f"the build. Slot {n} stays locked: fix the cause and run slot_install.py again "
+    except OSError as e:  # mid-install: the mod or the slot's settings may be part done
+        raise game_slots.SlotError(f"install into slot {n} stopped part way ({e}); {cfg.mod_dir(n)} or the slot's "
+                                   f"loader and save settings may be part done. Slot {n} stays locked: fix the cause and run slot_install.py again "
                                    f"with a verified build, which rewrites only what differs") from None
     return (f"{msg}; savepath {savepath}" + (f"; rollback {kept}" if kept else "")
             + ("; no backup kept (game.disposable_slots)" if disposable else ""))

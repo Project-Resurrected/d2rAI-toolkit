@@ -712,12 +712,13 @@ squash-merged. Build, install and verify that exact SHA under the lock before re
 Set `disposable_slots = true` in the testing config's `[game]` table for a project whose slots are disposable QA slots
 that retain the verified build. Then no test install keeps a full-mod backup: `slot_install.py` ignores `--rollback`,
 nothing is renamed aside and closeout restores nothing. Every slot install replaces the mod in place: it writes only
-what differs from the build, removes the rest, and removes a link or junction inside the mod as a link, never entering
-or changing its target (a mod's install step links its shared caches again afterwards). Saves, the loader config and
+what differs from the build, removes the rest, and removes a link or junction inside `<Mod>.mpq/data` as a link, never
+entering or changing its target (a mod's install step links its shared caches again afterwards). Any other path the
+install writes (`modinfo.json`, `d2rloader/` and its files, the plugin DLLs) that is a link is refused in preflight. Saves, the loader config and
 the slot's other folders are untouched.
 
 - **Preflight.** The lock, the stopped game, `mod.json`, the built `out/data`, the plugin DLLs, the string namespace and
-  a mod folder that is itself a link are all checked before anything is written. A refusal exits 2 and leaves the
+  links on the paths the install writes are all checked before anything is written. A refusal exits 2 and leaves the
   installed mod as it was.
 - **Failed install.** If the install stops part way (a file in use, a full disk) `slot_install.py` exits 2, names the
   slot and the cause and keeps the lock; the mod may hold part of the new build. Fix the cause and run it again with a

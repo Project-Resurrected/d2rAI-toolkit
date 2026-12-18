@@ -128,6 +128,38 @@ class DisposableSlotTests(unittest.TestCase):
                 self.assertEqual(self.siblings(), ["MyMod"])
         self.assertEqual(gs.lock_info(self.cfg, 3).owner, "lane")
 
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows only")
+    def test_a_link_on_any_written_path_is_refused_before_anything_changes(self):
+        project = self.build("good", {"global/a.txt": "good"})
+        dll = project / "plugin/my.dll"
+        dll.parent.mkdir()
+        dll.write_bytes(b"MZ")
+        (project / "mod.json").write_text(json.dumps({"name": "MyMod", "plugins": ["plugin/my.dll"]}))
+        self.assertEqual(self.install(project), 0)
+        shared = self.t / "shared"
+        shared.mkdir()
+        for rel in ("d2rloader", "d2rloader/plugins", "d2rloader/config", "MyMod.mpq"):
+            with self.subTest(rel):
+                real, aside = self.live / rel, self.live / (rel + ".real")
+                real.rename(aside)
+                junction(real, shared)
+                before = tree(self.live), tree(shared)
+                self.assertEqual(self.install(project), 2)
+                self.assertEqual((tree(self.live), tree(shared)), before)
+                os.rmdir(real)  # the junction only
+                aside.rename(real)
+
+    def test_closeout_keeps_the_tested_build_and_creates_nothing(self):
+        import slot_finish as sf
+        project = self.build("good", {"global/a.txt": "good"})
+        self.assertEqual(self.install(project), 0)
+        before = tree(self.live)
+        self.assertEqual(sf.main(["--slot", "3", "--sha", "a" * 40, "--kind", "candidate", "--evidence", "ok"]), 0)
+        self.assertEqual(tree(self.live), before)
+        self.assertEqual(self.siblings(), ["MyMod"])
+        self.assertIsNone(gs.lock_info(self.cfg, 3))
+        self.keep_saves()
+
     def test_failed_activation_is_reported_and_recovered_from_the_build(self):
         old = self.build("old", {"global/a.txt": "old", "global/gone.txt": "old"})
         self.assertEqual(self.install(old), 0)
