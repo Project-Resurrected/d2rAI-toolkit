@@ -22,6 +22,8 @@ copy_mode = "copy"                              # "copy", or "hardlink" for the 
 link_dirs = ["Data"]
 exclude = ["Logs"]                              # top-level names that are not copied
 mods_policy = "skip"                            # "skip": the mods folder is filled by your install script
+disposable_slots = false                        # true: slot installs never keep a backup of the mod (--rollback is
+                                                # ignored); recover by reinstalling a verified build (docs/testing.md)
 
 [mod]
 name = "My Mod"

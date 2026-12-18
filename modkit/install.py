@@ -45,13 +45,28 @@ def game_running() -> bool:
     return "d2r.exe" in out or "d2rloader.exe" in out
 
 
+def is_link(p: Path) -> bool:
+    return p.is_symlink() or p.is_junction()
+
+
+def walk(d: Path):
+    """Everything under d, deepest first, never entering a symlink or junction (its target may be a shared cache)."""
+    for p in d.iterdir():
+        if p.is_dir() and not is_link(p):
+            yield from walk(p)
+        yield p
+
+
 def sync(src: Path, dest: Path) -> int:
     """Make dest a copy of src, writing only the files whose size or modified time differ (robocopy's rule: reading
-    both copies to compare costs more than copying) and removing the rest. Returns the files written."""
+    both copies to compare costs more than copying) and removing the rest. A link or junction in dest is not part of
+    the build: the link itself is removed and its target is never entered or changed. Returns the files written."""
     want = {p.relative_to(src) for p in src.rglob("*") if p.is_file()}
     dest.mkdir(parents=True, exist_ok=True)
-    for p in sorted(dest.rglob("*"), reverse=True):  # deepest first, so a folder is empty once its files are gone
-        if p.is_file() and p.relative_to(dest) not in want:
+    for p in walk(dest):  # deepest first, so a folder is empty once its files are gone
+        if is_link(p):
+            p.unlink()  # the link only; on Windows this also removes a directory junction or symlink
+        elif p.is_file() and p.relative_to(dest) not in want:
             p.unlink()
         elif p.is_dir() and not any(p.iterdir()):
             p.rmdir()
@@ -82,10 +97,9 @@ def configured_slot(game: Path) -> int | None:
     return n if n and n > 1 else None
 
 
-def install(project: Path, game: Path, savepath: str | None = None, check_running: bool = True) -> str:
-    """savepath overrides mod.json's (a test slot keeps its own save folder). check_running=False lets a caller that
-    checked only the target folder's game (testing/slot_install.py) install while other copies of the game run."""
-    project = Path(project)
+def preflight(project: Path, game: Path) -> tuple[dict, list[Path], str | None]:
+    """Everything about the build and the target that can refuse, checked before the mod folder is touched, so a
+    refusal leaves the installed mod as it was. Returns mod.json, the plugin DLLs and the string namespace."""
     mod = json.loads((project / "mod.json").read_text("utf-8"))
     name = mod["name"]
     src = project / "out" / "data"
@@ -93,6 +107,25 @@ def install(project: Path, game: Path, savepath: str | None = None, check_runnin
         raise FileNotFoundError(f"{src} missing: run modkit build first")
     if not (game / "D2R.exe").exists():
         raise FileNotFoundError(f"{game} is not a D2R folder")
+    ns = namespace(mod)  # opts in to D2RLoader string namespaces (knowledge/strings.md): top level, by schemaVersion
+    dlls = [(project / p).resolve() for p in mod.get("plugins", [])]
+    for dll in dlls:
+        if not dll.exists():
+            raise FileNotFoundError(f"plugin {dll} missing: build it first (plugin-template/build.ps1)")
+    root = game / "mods" / name
+    for p in (root, root / f"{name}.mpq", root / f"{name}.mpq" / "data"):
+        if is_link(p):
+            raise RuntimeError(f"{p} is a link or junction: not installing through it")
+    return mod, dlls, ns
+
+
+def install(project: Path, game: Path, savepath: str | None = None, check_running: bool = True) -> str:
+    """savepath overrides mod.json's (a test slot keeps its own save folder). check_running=False lets a caller that
+    checked only the target folder's game (testing/slot_install.py) install while other copies of the game run."""
+    project = Path(project)
+    mod, dlls, ns = preflight(project, game)
+    name = mod["name"]
+    src = project / "out" / "data"
     slot = None if savepath else configured_slot(game)
     if slot:
         raise RuntimeError(f"{game} is test slot {slot}: install with testing/slot_install.py --slot {slot}, which "
@@ -113,15 +146,11 @@ def install(project: Path, game: Path, savepath: str | None = None, check_runnin
             "metadata": {"name": mod.get("title", name), "modVersion": mod.get("version", "0.1.0"),
                          "author": mod.get("author", ""), "description": mod.get("description", ""),
                          "website": mod.get("website", "")}}
-    ns = namespace(mod)  # opts in to D2RLoader string namespaces (knowledge/strings.md): top level, by schemaVersion
     if ns:
         meta["namespace"] = ns
     (d2rl / "metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     plugins = []
-    for p in mod.get("plugins", []):
-        dll = (project / p).resolve()
-        if not dll.exists():
-            raise FileNotFoundError(f"plugin {dll} missing: build it first (plugin-template/build.ps1)")
+    for dll in dlls:
         shutil.copy2(dll, d2rl / "plugins" / dll.name)
         plugins.append(dll.name)
     toml = d2rl / "config" / "d2rloader.toml"
