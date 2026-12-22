@@ -437,6 +437,22 @@ class Synthetic(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no mercenary section"):
             self.write(self.merc())
 
+    def test_game_written_defense_durability_and_quantity(self):
+        """Records the game wrote (a belt, throwing spears): the quantity flag follows the durability."""
+        for name, row in (("armor", "mbl | Belt | belt |  | 0 | 0 | 16 | 5 | 0 | 2 | 1 | 1"),
+                          ("weapons", "jav | Javelin | jave |  | 1 | 0 | 4 |  | 0 | 1 | 3")):
+            with (self.dir / "excel" / f"{name}.txt").open("ab") as f:
+                f.write(_tsv(row).encode("latin-1"))
+        t = si.Tables(self.dir / "excel")
+        for raw, want in (("10008800060ac08bd51bb671bfdbaa424778fd67eb4ba58e467c8834d42c77fc984024f0ff0f",
+                           ("mbl", 305, 16, 9, 0, None)),
+                          ("10008a00061a2200bab70b6f5a2af301a15b4a547ff24f52a0a9a47ccda167d68b80803cfeff01",
+                           ("jav", None, 2, 2, 1, 60))):
+            raw = bytes.fromhex(raw)
+            it, size = si.decode_item(t, raw)
+            self.assertEqual(tuple(it.get(k) for k in ("code", "defense", "max_dur", "dur", "qty_flag", "quantity")), want)
+            self.assertEqual((size, si.encode_item(t, it)), (len(raw), raw))
+
     def test_wrong_class_template_and_versions_are_refused(self):
         with self.assertRaisesRegex(ValueError, "is a Tester, not a Other"):
             self.write(**{"class": "Other", "skills": {}})
