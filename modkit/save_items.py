@@ -277,13 +277,13 @@ def _layout(t: Tables, it: dict, f, flag) -> None:
     if code in ("tbk", "ibk"):
         f("book", 5)
     flag("guid", 128)
-    f("qty_flag", 1)
     if kind == "armor":
         f("defense", _width(t, 31, "Save Bits", 11))
     if kind in ("armor", "weapons"):
         f("max_dur", _width(t, 73, "Save Bits", 8))
         if it["max_dur"]:
             f("dur", _width(t, 72, "Save Bits", 9))
+    f("qty_flag", 1)  # after the durability, right before the quantity it announces
     stash_stacks = row.get("AdvancedStashStackable") == "1"
     if row.get("stackable") == "1" or (stash_stacks and it["qty_flag"]):
         f("quantity", 9)

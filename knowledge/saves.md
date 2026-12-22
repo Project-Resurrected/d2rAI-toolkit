@@ -151,8 +151,8 @@ kept it through Save and Exit and a reload (#435). LSB-first, as above; differen
 | runeword | 16 | the game writes `0x5000 \| (runes.txt record + 27)`; `0x2000 \| ...` also loaded |
 | tome | 5 | before the GUID, for `tbk`/`ibk` |
 | GUID | 1 + 128 | |
-| quantity flag | 1 | |
 | defense, durability | `Save Bits` of armorclass, maxdurability, durability | current durability only when the maximum is not 0 |
+| quantity flag | 1 | 1 on every stackable item seen. The item decoder of build 93847 (`0x378860`) reads defense at `0x379eb0`, durability at `0x379fb3` and `0x37a063`, then this flag at `0x37a695`. `save_items` once wrote it before the defense: the game reads such an item's defense and durability doubled |
 | quantity | 9 | when `stackable` is 1, or `AdvancedStashStackable` is 1 and the quantity flag is set |
 | stash-stack bit | 1 | when `AdvancedStashStackable` is 1 (gems, runes, some keys; not quivers or tomes) |
 | sockets | 4 | when flag `0x800` is set; may exceed the base's `gemsockets` (a mod's socket corruption) |
