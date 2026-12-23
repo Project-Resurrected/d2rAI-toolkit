@@ -311,9 +311,8 @@ Capture:
 
 `python -m assetkit.signoff` does this run and the sheet. Its game half goes through a backend
 ([assetkit/signoff/backend.py](../assetkit/signoff/backend.py): the built-in Linux and Windows ones, or your project's own)
-and a seat hook that keeps a machine-wide budget of running games (`seats = "testing"` uses the toolkit's own seats in
-`testing/`). The game needs a test plugin with the harness verbs `spawn`, `place`, `facing`, `mcast`, `kill` and
-`move`: [assetkit/signoff/HARNESS.md](../assetkit/signoff/HARNESS.md) documents each one.
+and, when your project configures one, a seat hook that keeps a machine-wide budget of running games. The game needs a
+test plugin with the harness verbs `spawn`, `place`, `facing`, `mcast`, `kill` and `move`: [assetkit/signoff/HARNESS.md](../assetkit/signoff/HARNESS.md) documents each one.
 
 Then render each captured (facing, mode, time) in the viewer and make a game | viewer | outline sheet. Write down
 every difference (glow and bloom first) and decide each one: fix it, or accept it.

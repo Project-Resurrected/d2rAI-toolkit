@@ -17,6 +17,7 @@ from pathlib import Path
 DEFAULT_CONFIG_NAME = "release.toml"
 ENV_TARGET = "MODKIT_PUBLISH_TARGET"
 ENV_SFTP = "MODKIT_SFTP"
+USER_AGENT = "modkit-github-release/1"  # package_release.py and github_release.py
 
 # Files that never go into a release: the test harness, a player's saves and their sidecars, logs, dumps. Regular
 # expressions, matched case-insensitively against the path inside the mod folder ('/' separators).

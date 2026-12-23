@@ -52,8 +52,8 @@ no downloader-manifest.json unless packs.complete_archive. --dry-run prints the 
 
 Nothing else goes in: no test harness files, saves or logs (the run stops if one is in the folder; the patterns are
 package.forbidden in the config). The folder you give is never changed: it is copied to dist/stage/ first, except in
-a pack-only run of a folder named mod.folder without --plugin, --game-extract, --nexus or links in it, with --out
-outside it, which only reads it.
+a pack-only run of a folder named mod.folder without --plugin, --game-extract, --nexus, links or modkit install's
+plugin record in it, with --out outside it, which only reads it. That record never ships.
 
   py -3 release/package_release.py --mod-dir path/to/MyMod --version 1.0.0 [--config release.toml]
         [--plugin build/mymod-core.dll [--plugin-version 1.0.0]] [--game-extract DIR] [--incomplete] [--nexus] [--out dist]
@@ -83,7 +83,10 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.append(str(Path(__file__).resolve().parent.parent))  # the toolkit root, for modkit
 import release_config  # noqa: E402
+from changelog import changelog_section  # noqa: E402
+from modkit.install import PLUGIN_RECORD  # noqa: E402
 
 SCHEMA = 2  # 2: the 7z ("archive") replaced the zip; the downloader installs from it or from the objects
 STAMP = (2026, 1, 1, 0, 0, 0)  # the staged files' mtime
@@ -245,10 +248,12 @@ def copy_problem(out: Path, tree: Path):
 
 
 def stage(mod_dir: Path, stage_dir: Path, plugin: Path = None, plugin_dir="d2rloader/plugins") -> Path:
-    """Copy the finished mod folder to stage_dir (named like the mod folder), then the plugin DLL in. -> the staged folder."""
+    """Copy the finished mod folder to stage_dir (named like the mod folder), then the plugin DLL in. The record
+    `modkit install` keeps in the folder is left out, whatever package.forbidden says. -> the staged folder."""
     if stage_dir.exists():
         shutil.rmtree(stage_dir)
     shutil.copytree(mod_dir, stage_dir)
+    (stage_dir / "d2rloader" / PLUGIN_RECORD).unlink(missing_ok=True)
     if plugin is not None:
         dest = stage_dir.joinpath(*plugin_dir.split("/"))
         dest.mkdir(parents=True, exist_ok=True)
@@ -497,10 +502,9 @@ def _release_by_tag(owner, repo, tag, opener, releases) -> dict:
     if key not in releases:
         import urllib.parse
         import urllib.request
-        from github_release import USER_AGENT
         api = f"https://api.github.com/repos/{owner}/{repo}/releases/tags/{urllib.parse.quote(tag, safe='')}"
         import urllib.error
-        headers = {"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"}
+        headers = {"User-Agent": release_config.USER_AGENT, "Accept": "application/vnd.github+json"}
         token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
         # shortcut: without a token, 60 calls an hour per IP (one per referenced tag); set GH_TOKEN on the build job
         req = urllib.request.Request(api, headers=headers)
@@ -532,7 +536,6 @@ def asset_problem(url, size, sha, opener=None, full=True, releases=None) -> str:
     import urllib.error
     import urllib.parse
     import urllib.request
-    from github_release import USER_AGENT
     m = GITHUB_ASSET.fullmatch(url)
     if m:
         rel = _release_by_tag(m[1], m[2], urllib.parse.unquote(m[3]), opener, {} if releases is None else releases)
@@ -550,7 +553,7 @@ def asset_problem(url, size, sha, opener=None, full=True, releases=None) -> str:
             return ""
     h, n = hashlib.sha256(), 0
     try:
-        with (opener or urllib.request.urlopen)(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}),
+        with (opener or urllib.request.urlopen)(urllib.request.Request(url, headers={"User-Agent": release_config.USER_AGENT}),
                                                 timeout=120) as r:
             if not full and not m:
                 got = (getattr(r, "headers", None) or {}).get("Content-Length")
@@ -681,9 +684,8 @@ def read_feed(src, opener=None):
     if src.startswith("https://"):
         import urllib.error
         import urllib.request
-        from github_release import USER_AGENT
         try:
-            with (opener or urllib.request.urlopen)(urllib.request.Request(src, headers={"User-Agent": USER_AGENT}),
+            with (opener or urllib.request.urlopen)(urllib.request.Request(src, headers={"User-Agent": release_config.USER_AGENT}),
                                                     timeout=60) as r:
                 data = r.read(MAX_FEED + 1)
         except urllib.error.HTTPError as e:
@@ -715,9 +717,8 @@ def read_manifest(src, opener=None, size=None, sha=None) -> dict:
     src = str(src)
     if src.startswith("https://"):
         import urllib.request
-        from github_release import USER_AGENT
         try:
-            with (opener or urllib.request.urlopen)(urllib.request.Request(src, headers={"User-Agent": USER_AGENT}),
+            with (opener or urllib.request.urlopen)(urllib.request.Request(src, headers={"User-Agent": release_config.USER_AGENT}),
                                                     timeout=60) as r:
                 data = r.read(MAX_MANIFEST + 1)
         except OSError as e:
@@ -1241,7 +1242,6 @@ def catalog_inputs(cfg: dict, version: str, game_exe=None, notes_file=None) -> t
     if notes_file:
         notes = Path(notes_file).read_text("utf-8").strip()
     else:
-        from github_release import changelog_section
         try:
             notes = changelog_section(Path(cfg["repos"]["changelog"]).read_text("utf-8"), version)
         except (OSError, SystemExit) as e:
@@ -1477,6 +1477,7 @@ def main(argv=None) -> int:
     # adds a file; the complete 7z skips its mtimes then): a dry run, or a pack run of a folder named mod.folder
     reads_only = a.dry_run or (packs_on and not a.nexus and Path(a.mod_dir).name == folder)
     plain = reads_only and not a.plugin and not a.game_extract and \
+        not (Path(a.mod_dir) / "d2rloader" / PLUGIN_RECORD).exists() and \
         not any(p.is_symlink() or p.is_junction() for p in Path(a.mod_dir).rglob("*"))  # the copy follows links
     mod = Path(a.mod_dir) if plain else stage(a.mod_dir, out / "stage" / folder, a.plugin, pkg["plugin_dir"])
     if a.game_extract:

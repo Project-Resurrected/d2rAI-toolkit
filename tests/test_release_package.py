@@ -155,6 +155,23 @@ class PackageTests(unittest.TestCase):
         self.assertIn("no 7-Zip found", str(e.exception))
         self.assertFalse(out.exists())
 
+    @needs_7z
+    def test_install_record_never_ships(self):
+        src = self.mod()
+        record = src / "d2rloader" / pr.PLUGIN_RECORD
+        record.write_text("{}", encoding="utf-8")
+        own = self.tmp / "own.toml"
+        own.write_text('[package]\nforbidden = ["[.]dmp$"]\n', encoding="utf-8")
+        for name, args in (("default list", []), ("the project's own list", ["--config", str(own)])):
+            with self.subTest(name):
+                out = self.tmp / "dist"
+                r = self.run_main(*args, "--mod-dir", str(src), "--version", "1.2.3", "--out", str(out))
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                paths = [f["path"] for f in json.loads((out / "downloader-manifest.json").read_text("utf-8"))["files"]]
+                self.assertIn("d2rloader/metadata.json", paths)
+                self.assertNotIn(f"d2rloader/{pr.PLUGIN_RECORD}", paths)
+                self.assertTrue(record.is_file(), "the folder you give is never changed")
+
     def test_main_stops_early_without_7zip(self):
         out = self.tmp / "dist"
         argv = ["package_release.py", "--mod-dir", str(self.mod()), "--version", "1.2.3", "--out", str(out)]

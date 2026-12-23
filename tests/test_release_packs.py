@@ -326,7 +326,7 @@ class ReuseTests(PackBase):
         self.assertTrue(follow)
         self.assertEqual({h.get("Authorization") for h in self.served.headers}, {"Bearer t0ken"})
         self.assertEqual([h for h in follow if "Authorization" in h], [])
-        self.assertEqual({h.get("User-agent") for h in follow}, {gr.USER_AGENT})  # other headers still go
+        self.assertEqual({h.get("User-agent") for h in follow}, {release_config.USER_AGENT})  # other headers still go
 
     def test_oversize_pack_fails(self):
         self.cfg["packs"]["max_archive_size"] = 100
@@ -461,6 +461,22 @@ class PackageMainTests(MainBase):
         self.assertEqual(man["archive"]["url"].rsplit("/", 1)[1], "MyMod-1.0.0.7z")
         self.assertTrue((out / "MyMod-1.0.0.7z").is_file() and (out / "downloader-manifest.json").is_file())
         self.assertIn("MyMod-1.0.0.7z", gr.read_sums(out / "SHA256SUMS"))
+
+    def test_install_record_never_ships(self):
+        """A pack run reads a plain mod folder in place; one with modkit install's record is staged without it."""
+        make = self.mod
+
+        def installed(version, data):
+            src = make(version, data)
+            (src / "d2rloader" / pr.PLUGIN_RECORD).write_text("{}", encoding="utf-8")
+            return src
+
+        with mock.patch.object(self, "mod", installed):
+            code, text, out = self.main("1.0.0")
+        self.assertEqual(code, 0, text)
+        paths = [f["path"] for f in json.loads((out / pr.CATALOG_MANIFEST).read_bytes())["files"]]
+        self.assertIn(FILTER, paths)
+        self.assertNotIn(f"d2rloader/{pr.PLUGIN_RECORD}", paths)
 
     def test_dry_run_reports_and_writes_nothing(self):
         code, text, out = self.main("1.0.0")

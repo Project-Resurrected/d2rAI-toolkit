@@ -18,7 +18,7 @@ A companion is a community plugin (or its data) that a mod ships next to its own
   `filter_tables` name when the build did not ship them (from the game's own files, through modkit.base.Base).
 
 install also deletes the files of a companion the manifest dropped since the last install (it records what it
-copied in d2rloader/companions-installed.json); besides "retired" below no other file is touched, and a folder without
+copied in d2rloader/companions-installed.json); besides "retired" below and a plugin mod.json dropped (`modkit install`) no other file is touched, and a folder without
 a record loses only its "retired" files.
 The record only knows what an install copied, so the manifest's "retired" lists the files former companions put in the
 mod folder (mod-folder paths, such as "d2rloader/plugins/old.dll" or a config named for its plugin id): install MOVES,

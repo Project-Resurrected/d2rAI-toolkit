@@ -22,6 +22,8 @@ characters and installed metadata. Use `extendedSaves` only for explicitly suppo
 stat/item IDs or more than 30 class skills. `modkit build` rebuilds `out/data` from pristine data and writes
 `out/validation.md`. A value outside D2R's allowed list that the mod's plugin implements is declared in `mod.json`
 `pluginValues` (`{"skills.ItemTarget": ["5"]}`) and reported as "need a plugin"; undeclared values stay errors. `modkit install` writes `<game>/mods/<Name>/` including modinfo and loader metadata.
+It records the plugin DLLs it copies in `d2rloader/plugins-installed.json` and, on the next install, deletes one that
+`mod.json` dropped if the file is unchanged. Companions, other DLLs and folders without a record are left alone.
 For the agent's install and restore procedure see [slot commands](testing.md#slot-commands-for-a-lane).
 
 ## Running a project

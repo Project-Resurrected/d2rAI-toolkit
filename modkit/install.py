@@ -7,14 +7,17 @@
       d2rloader/metadata.json         D2RLoader mod metadata (+ "namespace" when mod.json has one: namespaced strings)
       d2rloader/config/d2rloader.toml [d2rcore.save_format] mode = "extended" when mod.json extendedSaves
       d2rloader/plugins/*.dll         mod.json "plugins" (built D2RLoader plugins; mod-scoped)
+      d2rloader/plugins-installed.json  the plugins this install copied, with their SHA-256
 
 On reinstall <Name>.mpq/data is made a copy of out/data writing only the files that changed (sync), so swapping a
-test slot between builds takes seconds. Saves live in Saved Games and are never touched. Install only while
+test slot between builds takes seconds. A plugin that mod.json dropped is deleted only when the record proves an earlier
+install of this mod put that exact file there; companions and every other DLL stay. Saves live in Saved Games and are never touched. Install only while
 the game is closed, and restart the game fully afterwards. Without plugins or extended saves the mod also runs
 on plain D2R: D2R.exe -mod <Name> -txt.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -22,7 +25,8 @@ import subprocess
 from pathlib import Path
 
 
-
+PLUGIN_RECORD = "plugins-installed.json"  # in <mod>/d2rloader/: {"mod": name, "plugins": {file name: SHA-256}}
+PLAIN_DLL = re.compile(r"[^\\/:]+\.dll", re.I)  # a bare name; Windows would open "x.dll." or "x.dll " as x.dll
 NAMESPACE_RESERVED = ("d2r", "d2rloader")
 
 
@@ -114,12 +118,60 @@ def preflight(project: Path, game: Path) -> tuple[dict, list[Path], str | None]:
             raise FileNotFoundError(f"plugin {dll} missing: build it first (plugin-template/build.ps1)")
     root, mpq, d2rl = game / "mods" / name, game / "mods" / name / f"{name}.mpq", game / "mods" / name / "d2rloader"
     written = [root, mpq, mpq / "data", mpq / "modinfo.json", root / "modinfo.json", d2rl, d2rl / "metadata.json",
-               *(d2rl / sub for sub in ("config", "plugins", "patches")), d2rl / "config" / "d2rloader.toml",
+               d2rl / PLUGIN_RECORD, *(d2rl / sub for sub in ("config", "plugins", "patches")), d2rl / "config" / "d2rloader.toml",
                *(d2rl / "plugins" / dll.name for dll in dlls)]
     for p in written:  # every path the install writes, so nothing is written through a link into its target
         if is_link(p):
             raise RuntimeError(f"{p} is a link or junction: not installing through it")
     return mod, dlls, ns
+
+
+def sha256(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def companion_names(d2rl: Path) -> set[str] | None:
+    """The file names release/companions.py recorded in this mod folder, lower case; None when its record is unreadable."""
+    record = d2rl / "companions-installed.json"
+    if not record.exists():
+        return set()
+    try:
+        return {rel.replace("\\", "/").rsplit("/", 1)[-1].casefold() for rel in json.loads(record.read_text("utf-8"))}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def prune_plugins(d2rl: Path, name: str, now: set[str]) -> tuple[list[str], list[str]]:
+    """Delete the plugins an earlier install of mod `name` recorded and `now` no longer has. A file goes only when the
+    record is this mod's, the file still has the recorded SHA-256 and no companion uses it. Returns the names removed, and
+    "<name> (<why>)" for each one kept."""
+    folder, keep, companions = d2rl / "plugins", {n.casefold() for n in now}, companion_names(d2rl)
+    try:
+        record = json.loads((d2rl / PLUGIN_RECORD).read_text("utf-8"))
+        before = dict(record["plugins"]) if record["mod"] == name else None
+        if before and not all(isinstance(n, str) and PLAIN_DLL.fullmatch(n) for n in before):
+            before = None  # not a record this install writes: trust none of it
+    except (OSError, ValueError, TypeError, KeyError):
+        before = None
+    if before is None:
+        return [], [f"{p.name} (no usable install record: delete it yourself if the mod no longer uses it)"
+                    for p in sorted(folder.glob("*.dll"))
+                    if p.name.casefold() not in keep | (companions or set())]
+    removed, kept = [], []
+    for dll, sha in sorted(before.items()):
+        p = folder / dll
+        if dll.casefold() in keep or not p.is_file():
+            continue  # still listed, or gone already
+        if companions is None:
+            kept.append(f"{dll} (the companions' install record is unreadable)")
+        elif dll.casefold() in companions:
+            kept.append(f"{dll} (a companion uses it)")
+        elif is_link(p) or sha256(p) != sha:
+            kept.append(f"{dll} (changed since it was installed)")
+        else:
+            p.unlink()
+            removed.append(dll)
+    return removed, kept
 
 
 def install(project: Path, game: Path, savepath: str | None = None, check_running: bool = True) -> str:
@@ -152,13 +204,18 @@ def install(project: Path, game: Path, savepath: str | None = None, check_runnin
     if ns:
         meta["namespace"] = ns
     (d2rl / "metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
-    plugins = []
+    removed, kept = prune_plugins(d2rl, name, {dll.name for dll in dlls})
+    plugins = {}
     for dll in dlls:
         shutil.copy2(dll, d2rl / "plugins" / dll.name)
-        plugins.append(dll.name)
+        plugins[dll.name] = sha256(d2rl / "plugins" / dll.name)
+    recorded = {n: sha for n, sha in plugins.items() if PLAIN_DLL.fullmatch(n)}
+    (d2rl / PLUGIN_RECORD).write_text(json.dumps({"mod": name, "plugins": recorded}, indent=2), encoding="utf-8")
     toml = d2rl / "config" / "d2rloader.toml"
     if mod.get("extendedSaves") and not toml.exists():  # never overwrite a config someone edited
         toml.write_text('[d2rcore.save_format]\nmode = "extended"\n', encoding="utf-8")
     files = sum(1 for p in (mpq / "data").rglob("*") if p.is_file())
     return (f"installed {files} files -> {root} ({written} written, the rest unchanged)"
-            + (f"; plugins: {', '.join(plugins)}" if plugins else ""))
+            + (f"; plugins: {', '.join(plugins)}" if plugins else "")
+            + (f"; removed plugins mod.json dropped: {', '.join(removed)}" if removed else "")
+            + (f"; kept plugins not in mod.json: {', '.join(kept)}" if kept else ""))

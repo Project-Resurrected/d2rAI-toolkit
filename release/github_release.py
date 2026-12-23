@@ -19,7 +19,6 @@ import argparse
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -32,17 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import release_config  # noqa: E402
-
-USER_AGENT = "modkit-github-release/1"
-
-
-def changelog_section(text: str, version: str) -> str:
-    """The body of the first "### <version>" heading of the changelog, without the heading. The heading may carry a date
-    after the version. "### 1.0.0-rc1" is not the section of 1.0.0."""
-    m = re.search(rf"^### {re.escape(version)}(?![0-9A-Za-z.+-])[^\n]*\n(.*?)(?=^### |^## |\Z)", text, re.M | re.S)
-    if not m:
-        raise SystemExit(f"the changelog has no '### {version}' section")
-    return m.group(1).strip()
+from changelog import changelog_section  # noqa: E402
 
 
 def release_body(cfg: dict, version: str, section: str, downloader_version="", docs_base="") -> str:
@@ -86,7 +75,7 @@ class Forge:
             return r.status, r.read()
 
     def headers(self, ctype):
-        h = {"User-Agent": USER_AGENT, "Accept": "application/json", "Content-Type": ctype}
+        h = {"User-Agent": release_config.USER_AGENT, "Accept": "application/json", "Content-Type": ctype}
         if self.service == "github":
             h.update({"Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json",
                       "X-GitHub-Api-Version": "2022-11-28"})

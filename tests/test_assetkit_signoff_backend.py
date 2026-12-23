@@ -4,12 +4,10 @@ from __future__ import annotations
 import sys
 import types
 import unittest
-from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "testing"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from assetkit.signoff import backend as B  # noqa: E402
@@ -100,67 +98,6 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(cmd[:6], ["py", "-3", "lock.py", "game", "h", "--"])
         self.assertIn("--overlay", cmd)
         self.assertEqual(cmd[-1], "ASSETKIT_SIGNOFF_AREA=1")
-
-
-class TestingSeatsTests(unittest.TestCase):
-    """The "testing" hook takes one machine-wide seat from testing/game_slots.py for the run and gives it back."""
-
-    def setUp(self):
-        self.held = set()
-        self.want = False
-        self.cfg = {"seats": {"wait": 0}}
-        self.gs = types.SimpleNamespace(take_seat=self.take_seat, release_seat=self.release_seat,
-                                        budget=lambda cfg: 1, publish_want=self.publish_want,
-                                        withdraw_want=self.withdraw_want)
-        self.h = B.TestingSeats({})
-        self.h._cfg = self.cfg
-        patcher = mock.patch.dict(sys.modules, {"game_slots": self.gs})
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def take_seat(self, cfg, slot, holder, pid):
-        if self.held:
-            return None, "busy"
-        self.held.add((slot, holder))
-        return 1, "taken"
-
-    def release_seat(self, cfg, slot, holder):
-        self.held.remove((slot, holder))
-
-    def publish_want(self, cfg, count):
-        self.want = True
-        return True
-
-    def withdraw_want(self, cfg):
-        self.want = False
-
-    def test_missing_api_refuses(self):
-        with mock.patch.dict(sys.modules, {"game_slots": types.SimpleNamespace()}):
-            with self.assertRaisesRegex(SystemExit, "no shared seat API"):
-                self.h.acquire(req())
-
-    def test_seat_for_the_run(self):
-        h = self.h
-        self.assertTrue(h.acquire(req(slot=2), 0, log=lambda m: None))
-        self.assertEqual(self.held, {(2, req().holder)})
-        # the budget is 1: a second run on another slot gets no seat, and its want is withdrawn again
-        self.assertFalse(h.acquire(req(slot=3, holder="other"), 0, log=lambda m: None))
-        self.assertFalse(self.want)
-        h.release(req(slot=2))
-        self.assertEqual(self.held, set())
-
-    def test_waits_for_a_seat(self):
-        h = self.h
-        self.assertTrue(h.acquire(req(slot=2), 0, log=lambda m: None))
-        waits = []
-
-        def sleep(s):            # the first run ends while the second waits
-            waits.append(s)
-            h.release(req(slot=2))
-
-        self.assertTrue(h.acquire(req(slot=3, holder="other"), 30, log=lambda m: None, poll_s=1, sleep=sleep))
-        self.assertEqual(waits, [1])
-        h.release(req(slot=3, holder="other"))
 
 
 if __name__ == "__main__":
