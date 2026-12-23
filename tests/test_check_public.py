@@ -340,8 +340,9 @@ class RepoTests(unittest.TestCase):
     def test_missing_terms_file_clean_is_ok(self):
         self.commit(files={"a.md": "fine\n"})
         rc, out, err = run_main("--root", str(self.repo), "--terms", str(self.terms) + ".missing")
-        self.assertEqual(rc, 0)
-        self.assertIn("generic checks only", err)
+        self.assertEqual((rc, err, out.count("\n")), (0, "", 1))  # one line
+        self.assertIn("check_public: OK", out)
+        self.assertIn("generic checks only", out)
 
     def test_require_terms(self):
         self.commit(files={"a.md": "fine\n"})

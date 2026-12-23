@@ -66,6 +66,21 @@ class Files(unittest.TestCase):
         self.assertEqual(sr.env_project({sr.ENV_PROJECT: " mod-a "}), "mod-a")
         self.assertIsNone(sr.env_project({sr.ENV_PROJECT: "  "}))
 
+    def test_project_falls_back_to_the_nearest_project_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, sub = Path(tmp) / "repo", Path(tmp) / "repo" / "a" / "b"
+            sub.mkdir(parents=True)
+            Path(tmp, ".d2r-project.toml").write_text('[project]\nrepo = "owner/outer"\n', encoding="utf-8")
+            (repo / ".git").write_text("gitdir: x\n")
+            self.assertIsNone(sr.env_project({}, sub))  # never past the checkout's root
+            f = repo / ".d2r-project.toml"
+            f.write_text('[project]\nrepo = "owner/mod-a"\n', encoding="utf-8")
+            self.assertEqual(sr.env_project({}, sub), "mod-a")
+            self.assertEqual(sr.env_project({sr.ENV_PROJECT: "mod-b"}, sub), "mod-b")
+            for bad in ("not toml", "[project]\n", "[project]\nrepo = 3\n"):
+                f.write_text(bad, encoding="utf-8")
+                self.assertIsNone(sr.env_project({}, sub))
+
     def test_registry_error_is_a_config_error(self):
         import testing_config as tc
         self.assertTrue(issubclass(sr.RegistryError, tc.ConfigError))

@@ -93,7 +93,7 @@ tests/game/fixtures/<check name>/
   `status` shows each lock's age ("held 6 min"). `unlock` refuses a lock younger than 30 min or whose owner pid still
   runs, and names the age and owner, unless `<owner>` equals your own `MODKIT_RUN` (freeing your own lock) or `--force`.
 - **Slot owners.** If `~/.d2r-modkit/slots.toml` exists (or `--slots-file F` / `MODKIT_SLOTS_FILE`), `lock` refuses a slot
-  another project owns. Say who you are with `--project NAME` or `MODKIT_PROJECT`; `lock any` takes only your own slots,
+  another project owns. Say who you are with `--project NAME` or `MODKIT_PROJECT` (default: the repo name in the mod's `.d2r-project.toml`); `lock any` takes only your own slots,
   then unowned ones. No file, no enforcement; an unreadable file refuses everything. The table is machine config and never
   goes into a repo. Format:
 
@@ -108,7 +108,7 @@ tests/game/fixtures/<check name>/
 ## Command lines
 
 ```
-python testing/game_slots.py [--config F] status | list
+python testing/game_slots.py [--config F] status [N ...] [--verbose] | list
 python testing/game_slots.py setup|sync N [N ...]|--all [--link] [--dry-run]
 python testing/game_slots.py lock N|any [OWNER] [--wait SECONDS]
 python testing/game_slots.py unlock N [OWNER] [--force]

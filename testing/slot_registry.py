@@ -13,7 +13,8 @@ Format (a slot number or a range as the key, a project name as the value; names 
     "4-6" = "mod-b"          # a range, both ends included
     # slots not listed belong to nobody: any project may lock them
 
-A caller says which project it is with `--project NAME` or the environment variable MODKIT_PROJECT. With a table
+A caller says which project it is with `--project NAME` or the environment variable MODKIT_PROJECT. Without either it is
+the repo name in the nearest `.d2r-project.toml` (`[project] repo = "owner/mod-a"` is mod-a). With a table
 present, `lock N` on a slot owned by another project, or with no project given, is refused; `lock any` takes only a
 slot the project owns, else an unowned one (the project's own first). With no table file nothing is enforced (the old
 behaviour). A table that cannot be read or parsed refuses every lock instead of being skipped.
@@ -26,6 +27,7 @@ import os
 import re
 import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import testing_config as tc  # noqa: E402
@@ -118,5 +120,20 @@ def load(path: str | None = None, env: dict | None = None) -> SlotRegistry | Non
     return parse(data, p)
 
 
-def env_project(env: dict | None = None) -> str | None:
-    return ((os.environ if env is None else env).get(ENV_PROJECT) or "").strip() or None
+def env_project(env: dict | None = None, start: str | Path | None = None) -> str | None:
+    """MODKIT_PROJECT, else the repo name in the nearest .d2r-project.toml from `start` (the current folder) up to the
+    checkout's root. None when neither says, or the file cannot be read: an owned slot is then refused."""
+    if given := ((os.environ if env is None else env).get(ENV_PROJECT) or "").strip():
+        return given
+    here = Path(start or os.getcwd()).resolve()
+    for d in (here, *here.parents):
+        if (d / ".d2r-project.toml").is_file():
+            try:
+                import tomllib
+                repo = tomllib.loads((d / ".d2r-project.toml").read_text(encoding="utf-8-sig"))["project"]["repo"]
+                return repo.rsplit("/", 1)[-1].strip() or None
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                return None
+        if (d / ".git").exists():
+            return None
+    return None

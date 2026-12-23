@@ -4,7 +4,7 @@
 Slot 1 is YOUR OWN game (game.install_dir). These tools never write to it, never start it and never lock it.
 Slots 2..game.slot_count are copies in game.slots_dir. See docs/testing.md.
 
-  python testing/game_slots.py [--config F] status
+  python testing/game_slots.py [--config F] status [N ...] [--verbose]
   python testing/game_slots.py list
   python testing/game_slots.py setup N [N ...]|--all [--link] [--dry-run]      (alias: sync)
   python testing/game_slots.py [--slots-file F] lock N|any [OWNER] [--project NAME] [--wait SECONDS]
@@ -12,7 +12,8 @@ Slots 2..game.slot_count are copies in game.slots_dir. See docs/testing.md.
 
 `setup` refuses a slot that somebody else (not MODKIT_RUN) has locked or whose game is running; a free slot needs no lock.
 
-`status` shows each lock's age. `unlock` refuses a lock younger than 30 min or whose owner process still runs, unless
+`status` prints one short line per slot with each lock's age; --verbose adds the folder, the process names and ids and
+the savepath. `list` is the tab separated form for scripts. `unlock` refuses a lock younger than 30 min or whose owner process still runs, unless
 OWNER is your own MODKIT_RUN (you free your own lock) or --force is given. While the slot's game runs only --force frees it.
 
 Environment: MODKIT_RUN is the default OWNER, MODKIT_SLOT the default N. A lock is a folder
@@ -20,7 +21,8 @@ Environment: MODKIT_RUN is the default OWNER, MODKIT_SLOT the default N. A lock 
 replaced. pid=0 marks a manual lock (made by `lock`): it lasts until `unlock`.
 
 A slot table (`~/.d2r-modkit/slots.toml`, see slot_registry.py) says which project owns which slot. When it exists,
-`lock` refuses a slot another project owns, or any owned slot when no project is given (--project / MODKIT_PROJECT);
+`lock` refuses a slot another project owns, or any owned slot when no project is given (--project / MODKIT_PROJECT, else the
+repo name in the nearest .d2r-project.toml);
 `lock any` takes only slots the project owns, else unowned ones.
 
 Exit codes: 0 ok, 1 the lock is held by somebody else, 2 bad usage / config / refused (slot 1, or another project's slot).
@@ -778,13 +780,19 @@ def slot_state(cfg: tc.Config, n: int) -> dict:
             "running": slot_processes(cfg, n) if have else [],
             "lock": None if lk is None else lk.describe(), "names": matched_names(cfg, n),
             "stale": bool(lk and lk.text and is_stale(lk)), "savepath": sp,
-            "age": None if lk is None else lock_age(lk)}
+            "age": None if lk is None else lock_age(lk), "owner": None if lk is None else lk.owner}
 
 
-def format_status(st: dict) -> str:
+def format_status(st: dict, verbose: bool = False) -> str:
     if st.get("error"):
         return f"slot {st['slot']}: {st['error']}"
     name = "slot 1 (your own game, never touched)" if st.get("own") else f"slot {st['slot']}"
+    if not verbose:
+        lock = "free" if st["lock"] is None else (
+            f"{'STALE ' if st['stale'] else ''}locked by {st['owner'] or 'an unnamed owner'}"
+            + (f" (held {format_age(st['age'])})" if st["age"] is not None else ""))
+        return "; ".join([f"{name}: {'not lockable' if st['own'] else lock}"] + ([] if st["present"] else ["MISSING (run setup)"])
+                         + (["game running"] if st["running"] else []))
     lock = "free" if st["lock"] is None else ("STALE " if st["stale"] else "") + f"locked: {st['lock']}" + (
         f" (held {format_age(st['age'])})" if st.get("age") is not None else "")
     return (f"{name}: {st['dir']} {'ok' if st['present'] else 'MISSING (run setup)'}; "
@@ -800,7 +808,9 @@ def main(argv: list[str] | None = None) -> int:
     tc.add_config_arg(ap)
     ap.add_argument("--slots-file", help=f"slot table (default: ${sr.ENV_FILE}, then {sr.DEFAULT_FILE})")
     sub = ap.add_subparsers(dest="cmd")
-    sub.add_parser("status")
+    p = sub.add_parser("status")
+    p.add_argument("slots", nargs="*", type=int, help="only these slots (default: all)")
+    p.add_argument("--verbose", action="store_true", help="also the folder, process names and ids, and savepath")
     sub.add_parser("list")
     for name in ("setup", "sync"):
         p = sub.add_parser(name)
@@ -813,7 +823,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("slot", nargs="?", help="slot number or 'any'")
     p.add_argument("owner", nargs="?")
     p.add_argument("--wait", type=float, default=0, help="queue: wait up to this many seconds")
-    p.add_argument("--project", type=str.strip, default=sr.env_project(), help="your project, for the slot table (default MODKIT_PROJECT)")
+    p.add_argument("--project", type=str.strip, default=sr.env_project(), help="your project, for the slot table (default MODKIT_PROJECT, else the repo name in the nearest .d2r-project.toml)")
     p = sub.add_parser("check", help="exit 0 only when <owner> holds the slot's lock (call before writing into a slot)")
     p.add_argument("slot", nargs="?")
     p.add_argument("owner", nargs="?")
@@ -843,8 +853,8 @@ def _slot_arg(cfg: tc.Config, v) -> int | str:
 
 def _run(cfg: tc.Config, a) -> int:
     if a.cmd == "status":
-        for n in range(1, cfg.slot_count + 1):
-            print(format_status(slot_state(cfg, n)))
+        for n in [cfg.check_slot_number(n) for n in a.slots] or range(1, cfg.slot_count + 1):
+            print(format_status(slot_state(cfg, n), a.verbose))
         return 0
     if a.cmd == "list":
         for n in range(1, cfg.slot_count + 1):

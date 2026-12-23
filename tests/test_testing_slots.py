@@ -814,6 +814,8 @@ class StatusAndCliTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn("your own game", out)
         self.assertIn("lane-a", out)
+        self.assertNotIn("matches", out)
+        rc, out, _ = self.cli("status", "--verbose")
         self.assertIn("matches D2RLoader-s2.exe, D2RLoader-s2-*.exe, D2RLoader.exe, D2R.exe", out)
         rc, out, _ = self.cli("list")
         rows = [ln.split("\t") for ln in out.splitlines()]
@@ -850,6 +852,23 @@ class StatusAndCliTests(unittest.TestCase):
         self.assertIn("(held 1 d 3 h)", out)
         self.assertEqual(gs.format_age(datetime.timedelta(seconds=20)), "<1 min")
         self.assertEqual(gs.format_age(datetime.timedelta(minutes=135)), "2 h 15 min")
+
+    def test_status_is_one_short_line_for_the_slots_asked(self):
+        owner = "a" * 64  # the longest valid owner
+        self.write_lock(2, owner, 0, datetime.datetime.now() - datetime.timedelta(days=400))
+        os.makedirs(self.cfg.slot_dir(2))
+        Path(self.cfg.base_loader_path(2)).write_bytes(b"x")
+        with mock.patch.object(gs, "slot_processes", return_value=[(4242, "D2R.exe")]):
+            rc, out, _ = self.cli("status", "2")
+            self.assertEqual(rc, 0)
+            (line,) = out.splitlines()
+            self.assertLess(len(line), 200)
+            self.assertIn(f"slot 2: locked by {owner} (held 400 d", line)
+            self.assertIn("game running", line)
+            self.assertNotIn("4242", line)
+            self.assertIn("4242", self.cli("status", "2", "--verbose")[1])
+        self.assertEqual(self.cli("status", "3")[1], "slot 3: free; MISSING (run setup)\n")
+        self.assertEqual(self.cli("status", "9")[0], 2)
 
     def test_unlock_refuses_young_lock_of_another_caller(self):
         self.write_lock(2, "lane-a", 0, datetime.datetime.now() - datetime.timedelta(minutes=5))
