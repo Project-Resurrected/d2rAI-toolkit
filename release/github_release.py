@@ -298,7 +298,7 @@ def pack_asset_problem(asset, local: Path, digest_needed=True) -> str:
 
 
 def publish_assets(cfg: dict, version: str, dist, commit=None, dry_run=False, gh=gh_runner, sevenzip=None, log=print,
-                   skip_launcher_validation=False, allow_older=False, opener=None) -> str:
+                   skip_launcher_validation=False, allow_older=False, opener=None, init_feed=False) -> str:
     """Publish dist/ (package_release.py with [catalog]) as the GitHub release v<version>, draft first:
     create the draft, upload the 7z, release-manifest.json, feed.json and SHA256SUMS, download them back and check them
     (SHA256SUMS, every launcher rule, $RESURRECTED_VALIDATE_RELEASE), and only then make it public and Latest, which
@@ -386,7 +386,8 @@ def publish_assets(cfg: dict, version: str, dist, commit=None, dry_run=False, gh
                 log("would run: gh " + subprocess.list2cmdline(c))
             log(f"dry run: {dist} passes every check; nothing was sent")
             if shared:
-                publish_feed(cfg, version, dist, dry_run=True, gh=gh, log=log, allow_older=allow_older, release_public=False)
+                publish_feed(cfg, version, dist, dry_run=True, gh=gh, log=log, allow_older=allow_older, release_public=False,
+                             init_feed=init_feed)
             return ""
         releases = {}
         for p in reused:  # every referenced asset must be there before anything points at this release
@@ -442,7 +443,7 @@ def publish_assets(cfg: dict, version: str, dist, commit=None, dry_run=False, gh
     url = f"https://github.com/{repo}/releases/tag/{tag}"
     if shared:
         log(f"{url} is public and Latest; now the shared feed")
-        publish_feed(cfg, version, dist, gh=gh, log=log, allow_older=allow_older, opener=opener)
+        publish_feed(cfg, version, dist, gh=gh, log=log, allow_older=allow_older, opener=opener, init_feed=init_feed)
     else:
         log(f"{url} is public and Latest; the feed is https://github.com/{repo}/releases/latest/download/{pr.FEED}")
     return url
@@ -461,7 +462,7 @@ def older_than(version: str, other: str) -> bool:
 
 
 def publish_feed(cfg: dict, version: str, dist, dry_run=False, gh=gh_runner, log=print, allow_older=False,
-                 release_public=True, opener=None) -> bool:
+                 release_public=True, opener=None, init_feed=False) -> bool:
     """Merge this product's public release (dist/release-manifest.json) into the shared catalog feed, which is the
     feed.json asset of the release catalog.feed_tag of catalog.feed_repo (created once, by hand, as a pre-release).
 
@@ -473,7 +474,10 @@ def publish_feed(cfg: dict, version: str, dist, dry_run=False, gh=gh_runner, log
        launcher rule and $RESURRECTED_VALIDATE_RELEASE.
     4. Recheck every pack on its public release. Download feed.json again: it must still be the one merged into,
        else another publish got in and this one stops.
-    5. Upload it (--clobber), download it back and compare, drop the lock.
+    5. Upload it (--clobber), download it back and compare; when either fails, put the previous feed back. Drop the lock.
+
+    A feed release without a feed.json is refused unless init_feed (the very first publish): a feed that got lost must
+    be put back, not started again without the other products.
 
     Refuses also when the feed already has another manifest under this release ID (a published release never changes)
     and when it recommends a newer release of this product unless allow_older. True when the feed changed (or would,
@@ -499,7 +503,8 @@ def publish_feed(cfg: dict, version: str, dist, dry_run=False, gh=gh_runner, log
         """Bytes of one asset, None when the release has no such asset; PublishFailed on any other gh error."""
         r = gh(["release", "download", release, "-R", owner, "-p", name, "-D", str(dest)])
         if r.returncode != 0:
-            if "no assets match" in (r.stdout + r.stderr).lower():
+            said = (r.stdout + r.stderr).lower()
+            if "no assets match" in said or "no assets to download" in said:  # the latter: a release without any asset
                 return None
             raise PublishFailed(f"gh release download {release} -R {owner} -p {name} failed ({r.returncode}): "
                                 f"{(r.stdout + r.stderr).strip()[-600:]}")
@@ -543,7 +548,7 @@ def publish_feed(cfg: dict, version: str, dist, dry_run=False, gh=gh_runner, log
             locked = True
         try:
             return _merge_feed(cfg, man, man_bytes, version, dist, repo, tag, tmp, fetch, again, dry_run, gh, log,
-                               allow_older, opener)
+                               allow_older, opener, init_feed)
         finally:
             if locked:
                 r = gh(["release", "delete-asset", tag, FEED_LOCK, "-R", repo, "-y"])
@@ -551,11 +556,40 @@ def publish_feed(cfg: dict, version: str, dist, dry_run=False, gh=gh_runner, log
                     log(f"warning: could not drop the feed lock: gh release delete-asset {tag} {FEED_LOCK} -R {repo} -y")
 
 
-def _merge_feed(cfg, man, man_bytes, version, dist, repo, tag, tmp, fetch, again, dry_run, gh, log, allow_older, opener):
+def _restore_feed(repo, tag, tmp, dist, fetch, gh, previous) -> str:
+    """After a failed feed upload: put the `previous` bytes back (--clobber deletes before it uploads). What happened."""
+    import package_release as pr
+    if previous is None:
+        return "there was no previous feed to put back"
+
+    def live(where):
+        try:
+            return fetch(tag, repo, pr.FEED, tmp / where)
+        except PublishFailed:
+            return None
+
+    if live("after") == previous:
+        return "the previous feed is still in place"
+    gh(["release", "upload", tag, str(tmp / "now" / pr.FEED), "-R", repo, "--clobber"])
+    if live("restored") == previous:
+        return "the previous feed was put back"
+    saved = dist / "previous-feed" / pr.FEED  # tmp goes away; the asset takes its name from the file
+    saved.parent.mkdir(exist_ok=True)
+    saved.write_bytes(previous)
+    return ("the previous feed could NOT be put back, so launchers may have no feed now. It is saved; before anything "
+            f"else run: gh release upload {tag} \"{saved}\" -R {repo} --clobber")
+
+
+def _merge_feed(cfg, man, man_bytes, version, dist, repo, tag, tmp, fetch, again, dry_run, gh, log, allow_older, opener,
+                init_feed):
     """publish_feed steps 3-5, with the lock held (or in a dry run)."""
     import package_release as pr
     pid, rid = man["product_id"], man["release_id"]
     current_bytes = fetch(tag, repo, pr.FEED, tmp / "now")
+    if current_bytes is None and not init_feed:
+        raise PublishFailed(f"{repo} {tag} has no {pr.FEED}: if launchers already read this feed it was lost, so upload the "
+                            "last good one again (a new one would drop every other product). Only for the very first "
+                            f"publish: run github_release.py {version} --feed {dist} --init-feed")
     try:
         current, _ = pr.read_feed(tmp / "now" / pr.FEED) if current_bytes is not None else (None, None)
     except ValueError as e:
@@ -604,11 +638,16 @@ def _merge_feed(cfg, man, man_bytes, version, dist, repo, tag, tmp, fetch, again
         raise PublishFailed(f"the shared feed on {repo} {tag} changed while this release was merged into it (another "
                             f"publish?); nothing was uploaded; {again}")
     r = gh(upload)
-    if r.returncode != 0:
-        raise PublishFailed(f"gh release upload of the shared feed failed ({r.returncode}): "
-                            f"{(r.stdout + r.stderr).strip()[-600:]}\n{again}")
-    if fetch(tag, repo, pr.FEED, tmp / "back") != feed_bytes:
-        raise PublishFailed(f"the shared feed on {repo} {tag} is not the one just uploaded; {again}")
+    failed = "" if r.returncode == 0 else (f"gh release upload of the shared feed failed ({r.returncode}): "
+                                           f"{(r.stdout + r.stderr).strip()[-600:]}")
+    if not failed:
+        try:
+            if fetch(tag, repo, pr.FEED, tmp / "back") != feed_bytes:
+                failed = f"the shared feed on {repo} {tag} is not the one just uploaded"
+        except PublishFailed as e:
+            failed = f"cannot read the uploaded shared feed back: {e}"
+    if failed:
+        raise PublishFailed(f"{failed}\n{_restore_feed(repo, tag, tmp, dist, fetch, gh, current_bytes)}\nthen {again}")
     log(f"the shared feed {cfg['catalog']['feed_url']} recommends {rid}")
     return True
 
@@ -632,10 +671,14 @@ def main(argv=None) -> int:
     ap.add_argument("--feed", type=Path, metavar="DIST",
                     help="only merge DIST's public release into the shared catalog feed (catalog.feed_url), for example "
                          "after a failed feed step of --assets")
+    ap.add_argument("--init-feed", action="store_true",
+                    help="--assets / --feed: start the shared feed when its release has no feed.json yet (the very first "
+                         "publish only; otherwise a missing feed is refused)")
     a = ap.parse_args(argv)
     if a.feed:
         try:
-            publish_feed(cfg, a.version, a.feed, a.dry_run, gh=gh_runner, allow_older=a.allow_older)
+            publish_feed(cfg, a.version, a.feed, a.dry_run, gh=gh_runner, allow_older=a.allow_older,
+                         init_feed=a.init_feed)
         except PublishFailed as e:
             print(f"error: {e}", file=sys.stderr)
             return 1
@@ -646,7 +689,8 @@ def main(argv=None) -> int:
             return 1
         try:
             publish_assets(cfg, a.version, a.assets, a.commit, a.dry_run,
-                           skip_launcher_validation=a.skip_launcher_validation, allow_older=a.allow_older)
+                           skip_launcher_validation=a.skip_launcher_validation, allow_older=a.allow_older,
+                           init_feed=a.init_feed)
         except PublishFailed as e:
             print(f"error: {e}", file=sys.stderr)
             return 1

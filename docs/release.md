@@ -346,6 +346,9 @@ is refused.
 gh release create catalog -R your-name/your-catalog --prerelease --latest=false --title "Catalog feed" --notes "The launcher's catalog feed."
 ```
 
+The very first publish into it needs `--init-feed` (with `--assets` or `--feed`). Without it a feed release that has no
+`feed.json` is refused, because a new feed would not list the other products. Never use it to get past a lost feed.
+
 What changes with `feed_url` set:
 
 - `package_release.py` reads the shared feed as it is now (`feed_url`, or `--feed-in FILE` for a saved copy; none yet
@@ -362,9 +365,13 @@ What changes with `feed_url` set:
      `RESURRECTED_VALIDATE_RELEASE`).
   4. It downloads the feed once more; if it changed in the meantime it stops without uploading.
   5. It replaces `feed.json` (`gh release upload --clobber`), downloads it back, compares, and deletes `feed.lock`.
+     `--clobber` deletes the old asset first, so when the upload or the comparison fails it puts the previous feed back.
+     The error says whether that worked; if not, the previous feed is in `dist/previous-feed/feed.json` and the error
+     has the command that uploads it. Run that before anything else.
 
   So the order is always: the manifest is public first, then the feed points at it.
-- It refuses when the feed release is missing, a draft or not a pre-release; when the product release is not public or
+- It refuses when the feed release is missing, a draft or not a pre-release; when it has no `feed.json` (unless
+  `--init-feed`); when the product release is not public or
   its manifest is not the one in `dist/`; when another publish holds the lock or changed the feed meanwhile; when the
   feed already recommends this release ID with another manifest; and when it recommends a newer release of this
   product (`--allow-older` to go back on purpose). The dry run (`--dry-run`) takes no lock and prints the merge and
@@ -374,7 +381,9 @@ What changes with `feed_url` set:
 
 A run that dies between steps 2 and 5 (power cut, killed process) leaves `feed.lock` behind, and every later publish
 stops with the command that removes it: `gh release delete-asset <feed_tag> feed.lock -R <feed_repo> -y`. Delete it
-only when no other publish is running, then run `--feed dist` again.
+only when no other publish is running, then run `--feed dist` again. If that says the feed release has no `feed.json`,
+upload the last good feed first: `dist/feed.json` of the stopped run is the feed as it was when it was packaged, with
+that release merged in.
 
 #### Content-addressed packs (schema 4)
 
