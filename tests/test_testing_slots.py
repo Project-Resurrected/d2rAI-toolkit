@@ -873,6 +873,44 @@ class StatusAndCliTests(unittest.TestCase):
         self.assertIsNone(gs.unlock_refusal(info, "other", alive=dead))
         self.assertIsNone(gs.unlock_refusal(info, "lane-a", alive=alive))  # the owner frees its own lock
 
+    def test_unlock_refuses_while_the_slots_game_runs(self):
+        self.write_lock(2, "lane-a", 0, datetime.datetime.now() - datetime.timedelta(hours=2))
+        with mock.patch.object(gs, "slot_processes", return_value=[(77, "D2R.exe")]):
+            for caller in ("orchestrator", "lane-a"):
+                rc, out, _ = self.cli("unlock", "2", "lane-a", env={"MODKIT_RUN": caller})
+                self.assertEqual(rc, 1)
+                self.assertIn("77", out)
+                self.assertIsNotNone(gs.lock_info(self.cfg, 2))
+            rc, _, _ = self.cli("unlock", "2", "lane-a", "--force", env={"MODKIT_RUN": "orchestrator"})
+        self.assertEqual(rc, 0)
+        self.assertIsNone(gs.lock_info(self.cfg, 2))
+
+    def test_setup_needs_slot_numbers_or_all(self):
+        with mock.patch.object(gs, "setup", return_value={}) as setup:
+            for argv in (("setup",), ("sync",), ("setup", "2", "--all")):
+                rc, _, err = self.cli(*argv)
+                self.assertEqual(rc, 2)
+                self.assertIn("--all", err)
+            setup.assert_not_called()
+            self.assertEqual(self.cli("setup", "--all")[0], 0)
+        self.assertEqual([c.args[1] for c in setup.call_args_list], [2, 3])
+
+    def test_setup_refuses_a_slot_in_use(self):
+        with mock.patch.object(gs, "copy_install", return_value={}) as copy, \
+                mock.patch.object(gs, "slot_processes", return_value=[]) as procs:
+            self.assertEqual(self.cli("setup", "2", "--dry-run")[0], 0)  # a new slot needs no lock
+            self.write_lock(2, "lane-a", 0, datetime.datetime.now())
+            self.assertEqual(self.cli("setup", "2", "--dry-run", env={"MODKIT_RUN": "lane-a"})[0], 0)
+            copy.reset_mock()
+            rc, _, err = self.cli("setup", "2", env={"MODKIT_RUN": "lane-b"})
+            self.assertEqual(rc, 2)
+            self.assertIn("lane-a", err)
+            procs.return_value = [(77, "D2R.exe")]
+            rc, _, err = self.cli("sync", "2", env={"MODKIT_RUN": "lane-a"})
+            self.assertEqual(rc, 2)
+            self.assertIn("77", err)
+            copy.assert_not_called()
+
     def test_slot_one_exit_code_is_2(self):
         for cmd in (("lock", "1", "lane-a"), ("unlock", "1", "lane-a"), ("setup", "1")):
             rc, out, err = self.cli(*cmd)

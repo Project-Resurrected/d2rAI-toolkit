@@ -6,12 +6,14 @@ Slots 2..game.slot_count are copies in game.slots_dir. See docs/testing.md.
 
   python testing/game_slots.py [--config F] status
   python testing/game_slots.py list
-  python testing/game_slots.py setup [N ...] [--link] [--dry-run]      (alias: sync)
+  python testing/game_slots.py setup N [N ...]|--all [--link] [--dry-run]      (alias: sync)
   python testing/game_slots.py [--slots-file F] lock N|any [OWNER] [--project NAME] [--wait SECONDS]
   python testing/game_slots.py unlock N [OWNER] [--force]
 
+`setup` refuses a slot that somebody else (not MODKIT_RUN) has locked or whose game is running; a free slot needs no lock.
+
 `status` shows each lock's age. `unlock` refuses a lock younger than 30 min or whose owner process still runs, unless
-OWNER is your own MODKIT_RUN (you free your own lock) or --force is given.
+OWNER is your own MODKIT_RUN (you free your own lock) or --force is given. While the slot's game runs only --force frees it.
 
 Environment: MODKIT_RUN is the default OWNER, MODKIT_SLOT the default N. A lock is a folder
 <runs.dir>/game.lock.N holding owner.txt: `<owner> pid=<pid> <time>`. A lock whose pid is dead is stale and is
@@ -295,9 +297,14 @@ def format_age(age: datetime.timedelta) -> str:
     return f"{d} d {h} h"
 
 
-def unlock_refusal(info: LockInfo, caller: str | None, now: datetime.datetime | None = None, alive=None) -> str | None:
-    """Why `unlock` must not free this lock (None: it may). The owner freeing its own lock (caller == the lock's
-    owner, i.e. MODKIT_RUN) always passes; anybody else needs the lock to be 30 min old and its process gone."""
+def unlock_refusal(info: LockInfo, caller: str | None, now: datetime.datetime | None = None, alive=None,
+                   running=()) -> str | None:
+    """Why `unlock` must not free this lock (None: it may). `running` (slot_processes): nobody frees a slot whose game
+    still runs. Else the owner freeing its own lock (caller == the lock's owner, i.e. MODKIT_RUN) passes; anybody else
+    needs the lock to be 30 min old and its process gone."""
+    if running:
+        return (f"slot lock of {info.owner or 'someone'} not freed: the slot's game is still running (pid "
+                f"{', '.join(str(pid) for pid, _ in running)}): stop it first (game_ctl.py stop); --force frees it anyway")
     if info.owner is not None and info.owner == caller:
         return None
     alive = alive or pid_alive
@@ -719,8 +726,14 @@ def set_legacy_graphics_keybind(cfg: tc.Config, n: int) -> bool:
 def setup(cfg: tc.Config, n: int, link: bool | None = None, dry_run: bool = False, out=print,
           allow_loader_change: bool = False) -> dict:
     """Make slot N ready: copy/sync the install, loader copy, savepath, default mod, save folder.
-    Stops when the install's loader version differs from the one the slot already has, unless allow_loader_change."""
+    Stops when somebody else holds the slot's lock, when its game runs, and when the install's loader version differs from
+    the one the slot already has, unless allow_loader_change."""
     guard_writable(cfg, n)
+    info = lock_info(cfg, n)
+    if info is not None and not (info.text and is_stale(info)) and (why := holds_lock(cfg, n, tc.env_run())):
+        raise SlotError(why)
+    if running := slot_processes(cfg, n):
+        raise SlotError(f"slot {n} still has a running game (pid {', '.join(str(pid) for pid, _ in running)}): stop it first")
     slot_exe = cfg.base_loader_path(n)
     if os.path.isfile(slot_exe) and not allow_loader_change:
         have, new = loader_version(slot_exe), loader_version(os.path.join(cfg.install_dir, cfg["game"]["loader_exe"]))
@@ -792,6 +805,7 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("setup", "sync"):
         p = sub.add_parser(name)
         p.add_argument("slots", nargs="*", type=int)
+        p.add_argument("--all", action="store_true", help="every slot from 2 to game.slot_count")
         p.add_argument("--link", action="store_true", help="hard-link game.link_dirs instead of copying")
         p.add_argument("--dry-run", action="store_true")
         p.add_argument("--allow-loader-change", action="store_true", help="let the slot move to another loader version")
@@ -839,8 +853,10 @@ def _run(cfg: tc.Config, a) -> int:
             print(f"{n}\t{state}\t{st['dir']}")
         return 0
     if a.cmd in ("setup", "sync"):
+        if bool(a.slots) == a.all:
+            raise SlotError(f"{a.cmd}: give the slot number(s), or --all for every slot")
         rc = 0
-        for n in a.slots or list(range(2, cfg.slot_count + 1)):
+        for n in a.slots or range(2, cfg.slot_count + 1):
             try:
                 r = setup(cfg, cfg.check_slot_number(n), a.link or None, a.dry_run, allow_loader_change=a.allow_loader_change)
                 print(json.dumps(r, indent=2))
@@ -872,7 +888,7 @@ def _run(cfg: tc.Config, a) -> int:
     if a.cmd == "unlock":
         info = lock_info(cfg, n)
         if owner and info is not None and info.owner == owner and not a.force and not cfg.is_slot_one(n):
-            why = unlock_refusal(info, tc.env_run())
+            why = unlock_refusal(info, tc.env_run(), running=slot_processes(cfg, n))
             if why:
                 print(why)
                 return 1
