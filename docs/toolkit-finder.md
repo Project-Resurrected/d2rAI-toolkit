@@ -39,10 +39,11 @@ CMake return the path as walked, and CMake uses forward slashes; compare paths a
 
 ## `toolkit.version`
 
-A text file in the mod project root saying which toolkit commit the mod was built against. Blank lines and lines
+A text file in the mod project root saying which toolkit commit the mod uses. Blank lines and lines
 starting with `#` are ignored; the first other line is the commit SHA (7 to 40 hex characters; a prefix is fine,
-case does not matter) with nothing else on it. Bump it on purpose, in one commit named `chore: pin d2rAI-toolkit to <sha>` (see the
-`d2r-toolkit` skill). In the PR, name the toolkit changes that affect the mod.
+case does not matter) with nothing else on it. Bump it on purpose, in a one-line, pin-only pull request named
+`chore: pin d2rAI-toolkit to <sha>` that names the toolkit changes that affect the mod. The mod's normal CI is enough:
+the bump itself needs no rebuild, re-test or game check. The next normal build picks up changed shared code.
 
 ```
 # toolkit commit this mod expects

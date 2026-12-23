@@ -66,7 +66,7 @@ class LauncherFixtureTests(unittest.TestCase):
 
     def test_every_invalid_fixture_fails_on_its_rule(self):
         paths = sorted((FIXTURES / "invalid").glob("*.json"))
-        self.assertEqual(len(paths), 21)
+        self.assertEqual(len(paths), 23)
         for p in paths:
             rule = p.stem.split("_")[0]
             with self.subTest(p.name):

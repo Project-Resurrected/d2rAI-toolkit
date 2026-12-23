@@ -94,7 +94,10 @@ Three ideas carry the whole design:
    A pure line-ending change in a generated file is not a reason to block, but a real content change must be committed.
 4. **Check the config:** `python release/release_config.py check`. It lists settings that still hold placeholder text.
    `python release/release_config.py get site.url` prints one value.
-5. **Rehearse it (optional).** `python release/release_validate.py dist` runs the launcher's validate-release
+5. **Check the launcher fixtures** (toolkit checkout): `python tools/check_launcher_fixtures.py` compares the copied
+   catalog fixtures in `tests/fixtures/` with the launcher's current `main` and exits 1 with the files that differ. If
+   it does, re-copy the folder, update its `SOURCE` and run `test_release_packs` and `test_release_loader_series`.
+6. **Rehearse it (optional).** `python release/release_validate.py dist` runs the launcher's validate-release
    (`RESURRECTED_VALIDATE_RELEASE`) on a staged `dist/` before any upload: exit 0 valid, 2 not set up, else refused.
    `python release/release_rehearsal.py apply --src <unpacked folder> --manifest M [--old-manifest OLD] --mod-dir DIR`
    installs, upgrades or rolls back a test slot the way the launcher's Update does (player-edited `shipped_default`

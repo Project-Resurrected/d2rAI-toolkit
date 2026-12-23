@@ -213,13 +213,14 @@ from `RecordOffsets` to a calibrated field the first time a plugin needs one on 
 
 ## Record the toolkit commit
 
-The library changes with the toolkit, so each project pins the toolkit commit it was built and tested with:
+The library changes with the toolkit, so each project pins the toolkit commit it uses:
 
 - as a git submodule, the pin is the submodule commit (`git submodule status`);
 - as a sibling checkout, write the commit in the project (for example a `toolkit.lock` or a line in its README:
   `d2rAI-toolkit 1a2b3c4`, from `git -C <toolkit> rev-parse --short HEAD`) and check it out before you build.
 
-Update the pin on purpose, rebuild, and rerun the project's game checks before you ship.
+Update the pin on purpose, in a one-line, pin-only pull request with the project's normal CI. The update itself needs no
+rebuild, re-test or game check: the next normal build picks up the changed library.
 
 ## Tests
 
