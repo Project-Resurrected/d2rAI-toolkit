@@ -138,7 +138,8 @@ Bit-packed (LSB first), each item padded to a byte. Retail 3.3 layout, as decode
 ### Extended items, version 6 (D2RLoader 1.4.0)
 
 Save version word `0x44520006`, item version 6. Read and written by `modkit/save_items.py`
-(`python -m modkit.save_items --help`). Evidence: 218 game-written saves from a mod's test slots (all eight classes,
+(`python -m modkit.save_items --help`). Code in other repositories uses only the public names pinned in
+`tests/test_save_contract.py`; synthetic tables and a template save are in `modkit/save_fixture.py`. Evidence: 218 game-written saves from a mod's test slots (all eight classes,
 D2R 3.4 build 95032, D2RLoader 1.4.0-beta) decode and re-encode byte for byte, and eight characters written from loadouts loaded in game with full gear,
 kept it through Save and Exit and a reload (#435). LSB-first, as above; differences from the retail table:
 

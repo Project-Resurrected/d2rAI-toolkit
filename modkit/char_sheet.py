@@ -20,7 +20,7 @@ from collections import Counter
 from math import ceil
 from pathlib import Path
 
-from .save_items import (ETHEREAL, RUNEWORD, SLOTS, Sections, Tables, _prop_stats, _types, item_name,
+from .save_items import (ETHEREAL, RUNEWORD, SLOTS, Sections, Tables, prop_stats, item_types, item_name,
                          read_progress)
 
 SCHEMA = "modkit.char_sheet/1"
@@ -47,13 +47,14 @@ def _to_stats(t: Tables, entries, cls: int, notes: list) -> list[tuple]:
     out = []
     for e in entries:
         try:
-            out += [s for s in _prop_stats(t, *e, None, cls, {}) if s[0] is not None]
+            out += [s for s in prop_stats(t, *e, None, cls, {}) if s[0] is not None]
         except (ValueError, KeyError) as x:
             notes.append(f"not counted: property {e[0]} ({x})")
     return out
 
 
-def _gem_stats(t: Tables, child: dict, parent_row: dict, cls: int, notes: list) -> list[tuple]:
+def gem_stats(t: Tables, child: dict, parent_row: dict, cls: int, notes: list) -> list[tuple]:
+    """(stat, param, value) a gem or rune gives in an item with the base row `parent_row`; [] for other fillers."""
     gem = next((r for r in _rows(t, "gems") if r.get("code") == child["code"]), None)
     if gem is None:
         return []
@@ -65,7 +66,7 @@ def _gem_stats(t: Tables, child: dict, parent_row: dict, cls: int, notes: list) 
 def active_items(t: Tables, items: list[dict]) -> list[dict]:
     """Equipped items (slots 1-10, not the swap) and charms on the inventory page."""
     return [it for it in items if it["location"] == 1 and it["equip"] in NAMES
-            or it["location"] == 0 and it["page"] == 1 and "char" in _types(t, t.items[it["code"]][1])]
+            or it["location"] == 0 and it["page"] == 1 and "char" in item_types(t, t.items[it["code"]][1])]
 
 
 def _set_counts(t: Tables, items: list[dict]) -> Counter:
@@ -93,7 +94,7 @@ def item_stats(t: Tables, it: dict, cls: int, worn: set[int], notes: list) -> li
         out += [tuple(p) for i in _set_lists(t, it, worn) for p in it.get(f"set_props{i}") or []]
     row = t.items[it["code"]][1]
     for c in it.get("children", ()):
-        out += [tuple(p) for p in c.get("props") or []] + _gem_stats(t, c, row, cls, notes)
+        out += [tuple(p) for p in c.get("props") or []] + gem_stats(t, c, row, cls, notes)
     return out
 
 
