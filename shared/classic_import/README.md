@@ -85,9 +85,9 @@ A project that caches merges by a hash of their inputs must include `shared/clas
 
 ### Record the toolkit commit
 
-A project records the toolkit commit it was tested with, as for `shared/plugin-common` (its README, "Record the
-toolkit commit"): put the commit in the project's README or baseline notes and bump it on purpose, after its own
-tests pass against the newer toolkit. The whole package (`mpq`, `extract`, `merge`, `column_map`, `ids`, `tables`,
+A project records the toolkit commit it uses, as for `shared/plugin-common` (its README, "Record the
+toolkit commit"): put the commit in the project's README or baseline notes and bump it on purpose, in a
+pin-only pull request with its normal CI. The whole package (`mpq`, `extract`, `merge`, `column_map`, `ids`, `tables`,
 `diff`) needs the toolkit commit that merges [#5](https://github.com/Project-Resurrected/d2rAI-toolkit/issues/5) or later.
 
 ## Tests
