@@ -326,7 +326,7 @@ class ReuseTests(PackBase):
         self.assertTrue(follow)
         self.assertEqual({h.get("Authorization") for h in self.served.headers}, {"Bearer t0ken"})
         self.assertEqual([h for h in follow if "Authorization" in h], [])
-        self.assertEqual({h.get("User-agent") for h in follow}, {gr.USER_AGENT})  # other headers still go
+        self.assertEqual({h.get("User-agent") for h in follow}, {release_config.USER_AGENT})  # other headers still go
 
     def test_oversize_pack_fails(self):
         self.cfg["packs"]["max_archive_size"] = 100

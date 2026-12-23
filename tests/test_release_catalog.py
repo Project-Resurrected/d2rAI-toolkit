@@ -1012,7 +1012,7 @@ class ReadFeedHttpsTests(unittest.TestCase):
                 return Resp(data)
             return opener
         self.assertEqual(pr.read_feed(FEED_URL, opener=serve(body)), (shared_feed_now(), body))
-        self.assertEqual(seen["ua"], gr.USER_AGENT)
+        self.assertEqual(seen["ua"], release_config.USER_AGENT)
         with self.assertRaises(ValueError) as e:
             pr.read_feed(FEED_URL, opener=serve(b" " * (pr.MAX_FEED + 1)))
         self.assertIn("over the launcher", str(e.exception))

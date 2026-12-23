@@ -82,6 +82,15 @@ def notes_section(changelog: str, version: str) -> str:
     return m.group(1).strip()
 
 
+def changelog_section(text: str, version: str) -> str:
+    """The body of the first "### <version>" heading of the changelog, without the heading. The heading may carry a date
+    after the version. "### 1.0.0-rc1" is not the section of 1.0.0."""
+    m = re.search(rf"^### {re.escape(version)}(?![0-9A-Za-z.+-])[^\n]*\n(.*?)(?=^### |^## |\Z)", text, re.M | re.S)
+    if not m:
+        raise SystemExit(f"the changelog has no '### {version}' section")
+    return m.group(1).strip()
+
+
 def main(argv: list[str] | None = None) -> int:
     """`py -3 release/changelog.py fold --root . --version 1.2.3`: fold the fragments into the changelog and delete them."""
     import argparse

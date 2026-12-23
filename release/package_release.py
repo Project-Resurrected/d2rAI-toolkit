@@ -84,6 +84,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import release_config  # noqa: E402
+from changelog import changelog_section  # noqa: E402
 
 SCHEMA = 2  # 2: the 7z ("archive") replaced the zip; the downloader installs from it or from the objects
 STAMP = (2026, 1, 1, 0, 0, 0)  # the staged files' mtime
@@ -497,10 +498,9 @@ def _release_by_tag(owner, repo, tag, opener, releases) -> dict:
     if key not in releases:
         import urllib.parse
         import urllib.request
-        from github_release import USER_AGENT
         api = f"https://api.github.com/repos/{owner}/{repo}/releases/tags/{urllib.parse.quote(tag, safe='')}"
         import urllib.error
-        headers = {"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"}
+        headers = {"User-Agent": release_config.USER_AGENT, "Accept": "application/vnd.github+json"}
         token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
         # shortcut: without a token, 60 calls an hour per IP (one per referenced tag); set GH_TOKEN on the build job
         req = urllib.request.Request(api, headers=headers)
@@ -532,7 +532,6 @@ def asset_problem(url, size, sha, opener=None, full=True, releases=None) -> str:
     import urllib.error
     import urllib.parse
     import urllib.request
-    from github_release import USER_AGENT
     m = GITHUB_ASSET.fullmatch(url)
     if m:
         rel = _release_by_tag(m[1], m[2], urllib.parse.unquote(m[3]), opener, {} if releases is None else releases)
@@ -550,7 +549,7 @@ def asset_problem(url, size, sha, opener=None, full=True, releases=None) -> str:
             return ""
     h, n = hashlib.sha256(), 0
     try:
-        with (opener or urllib.request.urlopen)(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}),
+        with (opener or urllib.request.urlopen)(urllib.request.Request(url, headers={"User-Agent": release_config.USER_AGENT}),
                                                 timeout=120) as r:
             if not full and not m:
                 got = (getattr(r, "headers", None) or {}).get("Content-Length")
@@ -681,9 +680,8 @@ def read_feed(src, opener=None):
     if src.startswith("https://"):
         import urllib.error
         import urllib.request
-        from github_release import USER_AGENT
         try:
-            with (opener or urllib.request.urlopen)(urllib.request.Request(src, headers={"User-Agent": USER_AGENT}),
+            with (opener or urllib.request.urlopen)(urllib.request.Request(src, headers={"User-Agent": release_config.USER_AGENT}),
                                                     timeout=60) as r:
                 data = r.read(MAX_FEED + 1)
         except urllib.error.HTTPError as e:
@@ -715,9 +713,8 @@ def read_manifest(src, opener=None, size=None, sha=None) -> dict:
     src = str(src)
     if src.startswith("https://"):
         import urllib.request
-        from github_release import USER_AGENT
         try:
-            with (opener or urllib.request.urlopen)(urllib.request.Request(src, headers={"User-Agent": USER_AGENT}),
+            with (opener or urllib.request.urlopen)(urllib.request.Request(src, headers={"User-Agent": release_config.USER_AGENT}),
                                                     timeout=60) as r:
                 data = r.read(MAX_MANIFEST + 1)
         except OSError as e:
@@ -1241,7 +1238,6 @@ def catalog_inputs(cfg: dict, version: str, game_exe=None, notes_file=None) -> t
     if notes_file:
         notes = Path(notes_file).read_text("utf-8").strip()
     else:
-        from github_release import changelog_section
         try:
             notes = changelog_section(Path(cfg["repos"]["changelog"]).read_text("utf-8"), version)
         except (OSError, SystemExit) as e:
