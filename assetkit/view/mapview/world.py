@@ -36,11 +36,13 @@ def norm(rel: str) -> str:
 
 
 def read_table(path: Path) -> list:
+    """The table's rows as dicts, without the Expansion separator: the game does not count it, so a row's place in the
+    list is its id (modkit.tsv.Table.records() does the same)."""
     if not Path(path).exists():
         return []
     with open(path, encoding="utf-8-sig", errors="replace", newline="") as f:
         rows = list(csv.reader(f, delimiter="\t"))
-    return [dict(zip(rows[0], r)) for r in rows[1:]] if rows else []
+    return [dict(zip(rows[0], r)) for r in rows[1:] if r[:1] != ["Expansion"]] if rows else []
 
 
 def num(s, default=0):

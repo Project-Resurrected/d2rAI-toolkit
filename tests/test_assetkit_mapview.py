@@ -6,6 +6,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 try:
     import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
@@ -17,7 +18,7 @@ import numpy as np
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 from assetkit.view import camera  # noqa: E402
-from assetkit.view.mapview import classic, ds1 as D, dt1 as T, edit, world  # noqa: E402
+from assetkit.view.mapview import classic, ds1 as D, dt1 as T, edit, units, world  # noqa: E402
 from assetkit.view.mapview.frame import Frame, parse_cells  # noqa: E402
 
 
@@ -300,6 +301,23 @@ class WorldTest(unittest.TestCase):
         picks = {lib.pick(0, 2, 0, x, y).rarity for x in range(20) for y in range(20)}
         self.assertEqual(picks, {1, 3})
         self.assertIs(lib.pick(0, 2, 0, 3, 4), lib.pick(0, 2, 0, 3, 4))
+
+    def test_rows_after_the_expansion_separator_keep_their_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ex = Path(tmp) / "excel"
+            ex.mkdir()
+            (ex / "objects.txt").write_text("Class\tName\nChest\tchest\nExpansion\t\nTorch\ttorch\n")
+            (ex / "monstats.txt").write_text("Id\thcIdx\nskeleton1\t0\nExpansion\t\nsiegebeast1\t1\n")
+            (ex / "objpreset.txt").write_text("Index\tAct\tObjectClass\n7\t1\tTorch\n")
+            roots = world.Roots(Path(tmp), Path(tmp), casc=False)
+            t = world.Tables(roots, "mod")
+            self.assertEqual(t.object_row, {"chest": 0, "torch": 1})
+            self.assertEqual(t.object_name(1, 2, 7), "Torch")
+            self.assertEqual(t.object_name(1, 1, 1), "monstats:siegebeast1")
+            fs = mock.Mock()
+            fs.read.return_value = b'{"chest": {"asset_path": "chests"}, "torch": {"asset_path": "torches"}}'
+            with mock.patch.dict(units._OBJ_INDEX, clear=True):
+                self.assertEqual(units.object_unit_path(fs, t, 1, 7), "data/hd/objects/torches/torch.json")
 
     def test_map_source_and_tables(self):
         with tempfile.TemporaryDirectory() as tmp:
