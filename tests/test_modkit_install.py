@@ -131,13 +131,16 @@ class DroppedPluginTests(unittest.TestCase):
 
     def test_without_a_usable_record_of_this_mod_nothing_goes(self):
         other = json.dumps({"mod": "Other", "plugins": {"b.dll": mi.sha256(self.proj / "b.dll")}})
-        for text in (None, "{broken", "[]", other):
+        sha = mi.sha256(self.proj / "b.dll")
+        odd = [json.dumps({"mod": "M", "plugins": p}) for p in
+               ({"b.dll": sha, "b.dll.": sha}, {"b.dll": sha, "b.dll ": sha}, [["b.dll", sha], [1, "x"]])]
+        for text in (None, "{broken", "[]", other, *odd):
             with self.subTest(text):
                 self.install("a.dll", "b.dll")
                 self.record.unlink()
                 if text:
                     write(self.record, text)
-                self.assertIn("b.dll (no install record", self.install("a.dll"))
+                self.assertIn("b.dll (no usable install record", self.install("a.dll"))
                 self.assertIn("b.dll", self.names())
 
     def test_a_record_cannot_point_outside_the_plugin_folder(self):

@@ -26,6 +26,7 @@ from pathlib import Path
 
 
 PLUGIN_RECORD = "plugins-installed.json"  # in <mod>/d2rloader/: {"mod": name, "plugins": {file name: SHA-256}}
+PLAIN_DLL = re.compile(r"[^\\/:]+\.dll", re.I)  # a bare name; Windows would open "x.dll." or "x.dll " as x.dll
 NAMESPACE_RESERVED = ("d2r", "d2rloader")
 
 
@@ -148,17 +149,19 @@ def prune_plugins(d2rl: Path, name: str, now: set[str]) -> tuple[list[str], list
     try:
         record = json.loads((d2rl / PLUGIN_RECORD).read_text("utf-8"))
         before = dict(record["plugins"]) if record["mod"] == name else None
+        if before and not all(isinstance(n, str) and PLAIN_DLL.fullmatch(n) for n in before):
+            before = None  # not a record this install writes: trust none of it
     except (OSError, ValueError, TypeError, KeyError):
         before = None
     if before is None:
-        return [], [f"{p.name} (no install record: delete it yourself if the mod no longer uses it)"
+        return [], [f"{p.name} (no usable install record: delete it yourself if the mod no longer uses it)"
                     for p in sorted(folder.glob("*.dll"))
                     if p.name.casefold() not in keep | (companions or set())]
     removed, kept = [], []
     for dll, sha in sorted(before.items()):
         p = folder / dll
-        if dll.casefold() in keep or Path(dll).name != dll or not p.is_file():
-            continue  # still listed, a hand-edited record that points elsewhere, or gone already
+        if dll.casefold() in keep or not p.is_file():
+            continue  # still listed, or gone already
         if companions is None:
             kept.append(f"{dll} (the companions' install record is unreadable)")
         elif dll.casefold() in companions:
@@ -206,7 +209,8 @@ def install(project: Path, game: Path, savepath: str | None = None, check_runnin
     for dll in dlls:
         shutil.copy2(dll, d2rl / "plugins" / dll.name)
         plugins[dll.name] = sha256(d2rl / "plugins" / dll.name)
-    (d2rl / PLUGIN_RECORD).write_text(json.dumps({"mod": name, "plugins": plugins}, indent=2), encoding="utf-8")
+    recorded = {n: sha for n, sha in plugins.items() if PLAIN_DLL.fullmatch(n)}
+    (d2rl / PLUGIN_RECORD).write_text(json.dumps({"mod": name, "plugins": recorded}, indent=2), encoding="utf-8")
     toml = d2rl / "config" / "d2rloader.toml"
     if mod.get("extendedSaves") and not toml.exists():  # never overwrite a config someone edited
         toml.write_text('[d2rcore.save_format]\nmode = "extended"\n', encoding="utf-8")

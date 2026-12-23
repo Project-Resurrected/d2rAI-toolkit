@@ -462,6 +462,22 @@ class PackageMainTests(MainBase):
         self.assertTrue((out / "MyMod-1.0.0.7z").is_file() and (out / "downloader-manifest.json").is_file())
         self.assertIn("MyMod-1.0.0.7z", gr.read_sums(out / "SHA256SUMS"))
 
+    def test_install_record_never_ships(self):
+        """A pack run reads a plain mod folder in place; one with modkit install's record is staged without it."""
+        make = self.mod
+
+        def installed(version, data):
+            src = make(version, data)
+            (src / "d2rloader" / pr.PLUGIN_RECORD).write_text("{}", encoding="utf-8")
+            return src
+
+        with mock.patch.object(self, "mod", installed):
+            code, text, out = self.main("1.0.0")
+        self.assertEqual(code, 0, text)
+        paths = [f["path"] for f in json.loads((out / pr.CATALOG_MANIFEST).read_bytes())["files"]]
+        self.assertIn(FILTER, paths)
+        self.assertNotIn(f"d2rloader/{pr.PLUGIN_RECORD}", paths)
+
     def test_dry_run_reports_and_writes_nothing(self):
         code, text, out = self.main("1.0.0")
         self.publish_to_host(out, "1.0.0")

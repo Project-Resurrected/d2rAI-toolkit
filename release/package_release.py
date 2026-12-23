@@ -52,8 +52,8 @@ no downloader-manifest.json unless packs.complete_archive. --dry-run prints the 
 
 Nothing else goes in: no test harness files, saves or logs (the run stops if one is in the folder; the patterns are
 package.forbidden in the config). The folder you give is never changed: it is copied to dist/stage/ first, except in
-a pack-only run of a folder named mod.folder without --plugin, --game-extract, --nexus or links in it, with --out
-outside it, which only reads it.
+a pack-only run of a folder named mod.folder without --plugin, --game-extract, --nexus, links or modkit install's
+plugin record in it, with --out outside it, which only reads it. That record never ships.
 
   py -3 release/package_release.py --mod-dir path/to/MyMod --version 1.0.0 [--config release.toml]
         [--plugin build/mymod-core.dll [--plugin-version 1.0.0]] [--game-extract DIR] [--incomplete] [--nexus] [--out dist]
@@ -83,8 +83,10 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.append(str(Path(__file__).resolve().parent.parent))  # the toolkit root, for modkit
 import release_config  # noqa: E402
 from changelog import changelog_section  # noqa: E402
+from modkit.install import PLUGIN_RECORD  # noqa: E402
 
 SCHEMA = 2  # 2: the 7z ("archive") replaced the zip; the downloader installs from it or from the objects
 STAMP = (2026, 1, 1, 0, 0, 0)  # the staged files' mtime
@@ -246,10 +248,12 @@ def copy_problem(out: Path, tree: Path):
 
 
 def stage(mod_dir: Path, stage_dir: Path, plugin: Path = None, plugin_dir="d2rloader/plugins") -> Path:
-    """Copy the finished mod folder to stage_dir (named like the mod folder), then the plugin DLL in. -> the staged folder."""
+    """Copy the finished mod folder to stage_dir (named like the mod folder), then the plugin DLL in. The record
+    `modkit install` keeps in the folder is left out, whatever package.forbidden says. -> the staged folder."""
     if stage_dir.exists():
         shutil.rmtree(stage_dir)
     shutil.copytree(mod_dir, stage_dir)
+    (stage_dir / "d2rloader" / PLUGIN_RECORD).unlink(missing_ok=True)
     if plugin is not None:
         dest = stage_dir.joinpath(*plugin_dir.split("/"))
         dest.mkdir(parents=True, exist_ok=True)
@@ -1473,6 +1477,7 @@ def main(argv=None) -> int:
     # adds a file; the complete 7z skips its mtimes then): a dry run, or a pack run of a folder named mod.folder
     reads_only = a.dry_run or (packs_on and not a.nexus and Path(a.mod_dir).name == folder)
     plain = reads_only and not a.plugin and not a.game_extract and \
+        not (Path(a.mod_dir) / "d2rloader" / PLUGIN_RECORD).exists() and \
         not any(p.is_symlink() or p.is_junction() for p in Path(a.mod_dir).rglob("*"))  # the copy follows links
     mod = Path(a.mod_dir) if plain else stage(a.mod_dir, out / "stage" / folder, a.plugin, pkg["plugin_dir"])
     if a.game_extract:
