@@ -61,7 +61,7 @@ permissions:
   contents: read
 jobs:
   hosted:
-    uses: synpoox/d2rAI-toolkit/.github/workflows/hosted-mod.yml@<toolkit sha>
+    uses: Project-Resurrected/d2rAI-toolkit/.github/workflows/hosted-mod.yml@<toolkit sha>
     with:
       test-dir: tools/tests      # inputs: toolkit-ref (default: toolkit.version), python-version, test-dir,
       ruff-version: 0.17.5       # requirements, ruff-version, ruff-dir, plugin-dir

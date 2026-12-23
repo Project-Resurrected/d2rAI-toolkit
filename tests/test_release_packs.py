@@ -45,7 +45,7 @@ def load(name):
 class LauncherFixtureTests(unittest.TestCase):
     def test_source_names_the_launcher_commit(self):
         repo, commit = (FIXTURES / "SOURCE").read_text("utf-8").split()
-        self.assertEqual(repo, "https://github.com/synpoox/resurrected-launcher")
+        self.assertEqual(repo, "https://github.com/Project-Resurrected/resurrected-launcher")
         self.assertRegex(commit, r"^[0-9a-f]{40}$")
 
     def test_identity_vectors(self):
@@ -230,6 +230,9 @@ class ReuseTests(PackBase):
         self.assertEqual(set(states.values()), {"reused"})
         self.assertEqual(list(out.iterdir()), [])
         self.assertEqual(r2["packs"], r1["packs"])  # the archive objects verbatim
+        self.cfg["repos"]["github"] = "new-owner/my-mod"  # the repository moved: old packs keep their published URLs
+        r3, states, out = self.release("1.0.2", earlier=[r2])
+        self.assertEqual((r3["packs"], set(states.values()), list(out.iterdir())), (r1["packs"], {"reused"}, []))
 
     def test_identical_inputs_give_identical_content_ids(self):
         a, _, _ = self.release("1.0.0")

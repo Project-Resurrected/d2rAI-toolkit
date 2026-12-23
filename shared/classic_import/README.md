@@ -1,7 +1,7 @@
 # classic_import: the shared classic-import package
 
 Python code for projects that read classic Diablo II data (LoD `.mpq` archives and their `.txt` tables) to build a
-D2R mod: the generic part of a classic port's pipeline ([#5](https://github.com/synpoox/d2rAI-toolkit/issues/5)). Only
+D2R mod: the generic part of a classic port's pipeline ([#5](https://github.com/Project-Resurrected/d2rAI-toolkit/issues/5)). Only
 generic code goes in here: a project's own rules, fixes and command lines stay in the project.
 
 | Module | What it is |
@@ -88,7 +88,7 @@ A project that caches merges by a hash of their inputs must include `shared/clas
 A project records the toolkit commit it was tested with, as for `shared/plugin-common` (its README, "Record the
 toolkit commit"): put the commit in the project's README or baseline notes and bump it on purpose, after its own
 tests pass against the newer toolkit. The whole package (`mpq`, `extract`, `merge`, `column_map`, `ids`, `tables`,
-`diff`) needs the toolkit commit that merges [#5](https://github.com/synpoox/d2rAI-toolkit/issues/5) or later.
+`diff`) needs the toolkit commit that merges [#5](https://github.com/Project-Resurrected/d2rAI-toolkit/issues/5) or later.
 
 ## Tests
 

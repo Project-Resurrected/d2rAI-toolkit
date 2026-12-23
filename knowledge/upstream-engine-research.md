@@ -1,6 +1,6 @@
 # Upstream engine research audit
 
-Reviewed [Nugwa628/d2rAI-toolkit at 4029d2dc6c986243fab55fab569c3ea61d7c4018](https://github.com/Nugwa628/d2rAI-toolkit/tree/4029d2dc6c986243fab55fab569c3ea61d7c4018/knowledge) against the shared base `941da53d7ed733d28510ded4c41e26afd185ca4a` and fork development head `57a3050482814bf5d687849da7825567344def1e` for [issue #409](https://github.com/synpoox/d2rAI-toolkit/issues/409). Source filenames below refer to that pinned upstream tree. Most D2R research targets 93847 (`0x6ab3782c`) with D2RLoader 1.3.1. Classic disassembly, upstream static analysis and upstream runtime observations keep their own confidence. This sync did not rerun game experiments.
+Reviewed [Nugwa628/d2rAI-toolkit at 4029d2dc6c986243fab55fab569c3ea61d7c4018](https://github.com/Nugwa628/d2rAI-toolkit/tree/4029d2dc6c986243fab55fab569c3ea61d7c4018/knowledge) against the shared base `941da53d7ed733d28510ded4c41e26afd185ca4a` and fork development head `57a3050482814bf5d687849da7825567344def1e` for [issue #409](https://github.com/Project-Resurrected/d2rAI-toolkit/issues/409). Source filenames below refer to that pinned upstream tree. Most D2R research targets 93847 (`0x6ab3782c`) with D2RLoader 1.3.1. Classic disassembly, upstream static analysis and upstream runtime observations keep their own confidence. This sync did not rerun game experiments.
 
 ## Page dispositions
 
