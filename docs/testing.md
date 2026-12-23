@@ -41,8 +41,8 @@ Screenshots, starting and stopping, and the first three example checks work with
 # 1. Config: copy the example, then set game.install_dir, game.slots_dir and mod.folder.
 cp testing/testing.example.toml modkit-testing.toml
 
-# 2. Make the slot copies (slot 2 and 3). Slot 1 is your own game and is only read.
-python testing/game_slots.py setup
+# 2. Make a slot copy (--all makes every slot). Slot 1 is your own game and is only read.
+python testing/game_slots.py setup 2
 python testing/game_slots.py status
 
 # 3. Choose a permitted named slot from status. Make one attempt with --wait 0:
@@ -195,7 +195,7 @@ Creating the folder is atomic, so two agents never both win. The rules:
 ```sh
 python testing/game_slots.py status                          # every slot: folder, running processes, lock, savepath
 python testing/game_slots.py list                            # tab separated: number, own|free|locked, folder
-python testing/game_slots.py setup [N ...] [--link] [--dry-run]    # make or sync slots (default: all of 2..N); alias: sync
+python testing/game_slots.py setup N [N ...]|--all [--link] [--dry-run]    # make or sync slots; alias: sync
 python testing/game_slots.py lock N|any [OWNER] [--wait SECONDS]
 python testing/game_slots.py unlock N [OWNER] [--force]
 ```
@@ -203,8 +203,10 @@ python testing/game_slots.py unlock N [OWNER] [--force]
 `OWNER` defaults to `MODKIT_RUN` (then `manual`); the slot defaults to `MODKIT_SLOT`. `unlock` needs the owner, or
 `--force` to clear whatever is there (use it for the lock of a lane that has died). Exit codes: 0 ok, 1 the lock is
 held by somebody else (or `unlock` refused it), 2 bad usage, bad config, or slot 1.
-`status` shows each lock's age. `unlock` refuses a lock younger than 30 min, or whose owner pid still runs, and names
-the age and owner; a manual `owner-*` lock is released by its owner with `MODKIT_RUN=<owner>` (otherwise only after 30 min), or by `--force` once you have confirmed no one is playing; `OWNER` equal to your own `MODKIT_RUN` (you free your own lock) and `--force` pass.
+`setup` refuses a slot that somebody else has locked (set `MODKIT_RUN` for your own lock) or whose game is running. A free
+slot needs no lock.
+`status` shows each lock's age. `unlock` refuses a slot whose game is still running, whoever asks: stop the game first. It also refuses a lock younger than 30 min, or whose owner pid still runs, and names
+the age and owner; a manual `owner-*` lock is released by its owner with `MODKIT_RUN=<owner>` (otherwise only after 30 min), or by `--force` once you have confirmed no one is playing; `OWNER` equal to your own `MODKIT_RUN` (you free your own lock) passes. `--force` skips all of these checks.
 
 ### The pattern for several agents
 

@@ -109,7 +109,7 @@ tests/game/fixtures/<check name>/
 
 ```
 python testing/game_slots.py [--config F] status | list
-python testing/game_slots.py setup|sync [N ...] [--link] [--dry-run]
+python testing/game_slots.py setup|sync N [N ...]|--all [--link] [--dry-run]
 python testing/game_slots.py lock N|any [OWNER] [--wait SECONDS]
 python testing/game_slots.py unlock N [OWNER] [--force]
 python testing/game_ctl.py   --slot N status|start|stop|shot NAME|key KEY..|click FX FY [right]|console CMD|harness on|off|pair NAME LEVEL,X,Y [--light N] [--settle S]|moved click FX FY|key KEY..
