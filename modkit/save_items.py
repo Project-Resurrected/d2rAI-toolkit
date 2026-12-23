@@ -232,7 +232,7 @@ def _stacks(row: dict) -> bool:
     return row.get("stackable") == "1" or row.get("AdvancedStashStackable") == "1"
 
 
-def _layout(t: Tables, it: dict, f, flag) -> None:
+def item_layout(t: Tables, it: dict, f, flag) -> None:
     """The one item layout, used by decode and encode: f(name, bits) is a field, flag(name) a field that is absent
     when it holds None (a 1-bit presence flag before it)."""
     for name, n in (("flags", 32), ("version", 8), ("mode", 4), ("location", 3), ("equip", 4), ("x", 4),
@@ -350,7 +350,7 @@ def decode_item(t: Tables, data: bytes, pos: int = 0) -> tuple[dict, int]:
     def flag(name, n):
         it[name] = b.read(n) if b.read(1) else None
 
-    _layout(t, it, f, flag)
+    item_layout(t, it, f, flag)
     size = (b.bit + 7) // 8
     if b.read(size * 8 - b.bit):
         raise ValueError(f"{it['code']}: nonzero bits after the record end; the layout does not match")
@@ -374,7 +374,7 @@ def encode_item(t: Tables, it: dict) -> bytes:
         if it.get(name) is not None:
             w.write(it[name], n)
 
-    _layout(t, it, f, flag)
+    item_layout(t, it, f, flag)
     return w.bytes()
 
 
@@ -412,8 +412,10 @@ class Sections:
         self.jm = data.find(b"JM", self.if_pos + 2)
         self.items, self.items_end = self._list(t, self.jm, name)
         pos = self.items_end + 4  # the corpse list: JM, count, then per corpse 12 bytes and its own item list
+        self.corpse_items = []  # of every corpse, in one list
         for _ in range(self._count(self.items_end, name)):
-            pos = self._list(t, pos + 12, name)[1]
+            items, pos = self._list(t, pos + 12, name)
+            self.corpse_items += items
         # the mercenary: "jf", then its item list only while one is hired (header merc id not 0); a save without
         # "jf" (a Classic character) has no mercenary: jf is None
         self.jf = pos if data[pos:pos + 2] == b"jf" else None
@@ -463,7 +465,7 @@ DAMAGE = {5: (("mindamage", "mindam"), ("secondary_mindamage", "2handmindam"), (
           6: (("maxdamage", "maxdam"), ("secondary_maxdamage", "2handmaxdam"), ("item_throw_maxdamage", "maxmisdam"))}
 
 
-def _prop_stats(t: Tables, code: str, par: str, lo: str, hi: str, roll, cls: int, fx: dict) -> list[tuple]:
+def prop_stats(t: Tables, code: str, par: str, lo: str, hi: str, roll, cls: int, fx: dict) -> list[tuple]:
     """(stat, param, value) for one property row entry. `roll` is None (table maximum), a number in the table range,
     a skill or class name, or [skill name, value] for a property with a skill parameter; anything the table does not
     allow is refused. `fx` collects item effects (sockets, ethereal)."""
@@ -580,7 +582,8 @@ def _prop_stats(t: Tables, code: str, par: str, lo: str, hi: str, roll, cls: int
     return out
 
 
-def _entries(row: dict, keys: list[tuple[str, str, str, str]]) -> list[tuple]:
+def prop_entries(row: dict, keys: list[tuple[str, str, str, str]]) -> list[tuple]:
+    """The filled (code, param, min, max) property entries of a table row, for one of the *_KEYS column lists."""
     return [tuple(row.get(k, "") for k in ks) for ks in keys if row.get(ks[0])]
 
 
@@ -617,7 +620,7 @@ def _pick(rows: list[dict], col: str, name: str, keys, rolls: dict, what: str,
     found = [(i, r) for i, r in enumerate(rows) if r.get(col, "").lower() == name.lower()]
 
     def fits(r, k, v):
-        for c, p, lo, hi in _entries(r, keys):
+        for c, p, lo, hi in prop_entries(r, keys):
             if c == k.split("#")[0]:
                 if isinstance(v, str):
                     return p.lower() == v.lower()
@@ -639,7 +642,8 @@ def _pick(rows: list[dict], col: str, name: str, keys, rolls: dict, what: str,
     return found[0]
 
 
-def _types(t: Tables, row: dict) -> set[str]:
+def item_types(t: Tables, row: dict) -> set[str]:
+    """The type codes of an armor, weapons or misc row and every type they belong to."""
     types = {k for k in (row.get("type"), row.get("type2")) if k}
     rows = {r["Code"]: r for r in t.rows("itemtypes") if r.get("Code")}
     todo = list(types)
@@ -658,7 +662,7 @@ def _corruption(t: Tables, code: str, quality: int, unique: str | None, spec: di
     mods = dict(spec.get("mods", {}))
     if "sockets" in spec:
         mods["sock"] = spec["sockets"]
-    accept = {a.lower() for a in _types(t, t.items[code][1]) | {code} | ({unique} if unique else set())}
+    accept = {a.lower() for a in item_types(t, t.items[code][1]) | {code} | ({unique} if unique else set())}
     best = None
     for r in t.rows("cubemain"):
         got = [(r.get(f"mod {i}"), r.get(f"mod {i} param", ""), r.get(f"mod {i} min", ""), r.get(f"mod {i} max", ""))
@@ -707,12 +711,12 @@ def build_item(t: Tables, spec: dict | str, cls: int, rng: random.Random, where=
     if "unique" in spec:
         qid, row = _pick(t.rows("uniqueitems"), "index", spec["unique"], UNIQUE_KEYS, rolls, "unique item")
         code, it["quality"], it["qid"], unique = row["code"], 7, qid, row["index"]
-        entries = _entries(row, UNIQUE_KEYS)
+        entries = prop_entries(row, UNIQUE_KEYS)
     elif "set" in spec:
         qid, row = _pick(t.rows("setitems"), "index", spec["set"], SET_KEYS, rolls, "set item")
         code, it["quality"], it["qid"] = row["item"], 5, qid
-        entries = _entries(row, SET_KEYS)
-        bonus = [_entries(row, keys) for keys in SET_BONUS_KEYS]
+        entries = prop_entries(row, SET_KEYS)
+        bonus = [prop_entries(row, keys) for keys in SET_BONUS_KEYS]
     elif "runeword" in spec:
         rid, row = _pick(t.rows("runes"), "*Rune Name", spec["runeword"], RUNE_KEYS, {}, "runeword")
         code, it["quality"] = t.base(spec["base"]), 2
@@ -721,7 +725,7 @@ def build_item(t: Tables, spec: dict | str, cls: int, rng: random.Random, where=
         if spec.get("sockets", runes) != runes:
             raise ValueError(f"{spec['runeword']} takes the runes {runes}")
         spec = {**spec, "sockets": runes}
-        entries = _entries(row, RUNE_KEYS)
+        entries = prop_entries(row, RUNE_KEYS)
     elif "magic" in spec:
         code, it["quality"] = t.base(spec["magic"]), 4
         pre, suf = t.raw_affixes
@@ -731,9 +735,9 @@ def build_item(t: Tables, spec: dict | str, cls: int, rng: random.Random, where=
                 ids.append(0)
                 continue
             i, row = _pick(rows, "Name", spec[key], AFFIX_KEYS, rolls, f"magic {key}",
-                           _types(t, t.items[code][1]) | {code})
+                           item_types(t, t.items[code][1]) | {code})
             ids.append(i)
-            entries += _entries(row, AFFIX_KEYS)
+            entries += prop_entries(row, AFFIX_KEYS)
         it["prefix"], it["suffix"] = ids
     elif "rare" in spec:  # shortcut: the name ids are not mapped to rare names yet; default ids seen on a game rare
         code, it["quality"] = t.base(spec["rare"]), 6
@@ -754,7 +758,7 @@ def build_item(t: Tables, spec: dict | str, cls: int, rng: random.Random, where=
         raise ValueError(f"{spec}: rolls {sorted(unknown)} are not properties of this item ({[k for k, _ in keyed]})")
     fx, stats = ({"weapon": base} if kind == "weapons" else {}), {}
     for k, (c, par, lo, hi) in keyed:
-        for s, p, v in _prop_stats(t, c, par, lo, hi, rolls.get(k), cls, fx):
+        for s, p, v in prop_stats(t, c, par, lo, hi, rolls.get(k), cls, fx):
             stats[s, p] = stats.get((s, p), 0) + v
     for head, group in GROUPS.items():  # a grouped stat is saved with all its members
         for s, p in [k for k in stats if k[0] in group]:
@@ -770,7 +774,7 @@ def build_item(t: Tables, spec: dict | str, cls: int, rng: random.Random, where=
                 it["set_mask"] |= 1 << i
                 bs = {}
                 for c, par, lo, hi in b:
-                    for s, p, v in _prop_stats(t, c, par, lo, hi, None, cls, fx):
+                    for s, p, v in prop_stats(t, c, par, lo, hi, None, cls, fx):
                         bs[s, p] = bs.get((s, p), 0) + v
                 it[f"set_props{i}"] = [[s, p if t.stats[s].get("Save Param Bits") else None, v]
                                        for (s, p), v in sorted(bs.items())]
@@ -810,7 +814,7 @@ def build_item(t: Tables, spec: dict | str, cls: int, rng: random.Random, where=
     return it
 
 
-def _simple(t: Tables, code: str, loc: int, x: int, rng: random.Random) -> dict:
+def simple_item(t: Tables, code: str, loc: int, x: int, rng: random.Random) -> dict:
     """A simple record (gem, rune, potion) as the game writes one: its bit after the guid is set when it stacks."""
     stacks = _stacks(t.items[code][1])
     return {"flags": 0xA80010, "version": ITEM_VERSION, "mode": 10, "location": loc, "equip": 0, "x": x, "y": 0,
@@ -822,7 +826,7 @@ def _child(t: Tables, spec: dict | str, cls: int, rng: random.Random, i: int) ->
     """A socket filler at save location 6; gems and runes are written as simple records, like the game does."""
     if isinstance(spec, dict):
         return build_item(t, spec, cls, rng, (6, 0, i, 0, 0))
-    return _simple(t, t.base(spec), 6, i, rng)
+    return simple_item(t, t.base(spec), 6, i, rng)
 
 
 def build_belt(t: Tables, belt: str | list, specs: list, rng: random.Random) -> list[dict]:
@@ -843,9 +847,9 @@ def build_belt(t: Tables, belt: str | list, specs: list, rng: random.Random) -> 
         if name is None:
             continue
         code = t.base(name)
-        if not _types(t, t.items[code][1]) & beltable:
+        if not item_types(t, t.items[code][1]) & beltable:
             raise ValueError(f"'belt': {name} does not go in a belt")
-        out.append(_simple(t, code, 2, i, rng))
+        out.append(simple_item(t, code, 2, i, rng))
     return out
 
 
@@ -954,7 +958,7 @@ def build_mercenary(t: Tables, spec: dict, char_level: int, cls: int, rng: rando
         taken.add(slot)
         it = build_item(t, s, cls, rng)
         row = t.items[it["code"]][1]
-        kinds = _types(t, row)
+        kinds = item_types(t, row)
         ok = (arms[slot] in kinds and not (one_hand and row.get("2handed") == "1") if slot in arms
               else any(BODYLOCS[slot] in locs.get(k, ()) for k in kinds))
         if not ok:

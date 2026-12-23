@@ -1,6 +1,6 @@
 """modkit.char_sheet.
 
-Synthetic tests use the authored tables of test_save_items (no game files). The evidence tests read the same
+Synthetic tests use the authored tables of modkit.save_fixture (no game files). The evidence tests read the same
 variables as test_save_items (MODKIT_SAVE_EXCEL, MODKIT_SAVE_EVIDENCE; animdata.d2 next to the excel folder) and
 check the sheets of the eight verified Warlocks against their verified loadout report, and CombustLoad.d2s (the
 Combustor load check) if the evidence folder holds it."""
@@ -9,7 +9,6 @@ import io
 import json
 import random
 import shutil
-import struct
 import sys
 import tempfile
 import unittest
@@ -20,40 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from modkit import char_sheet as cs  # noqa: E402
 from modkit import save_items as si  # noqa: E402
-import test_save_items as tsi  # noqa: E402  (the authored tables, template and loadout)
-
-
-def _table(header: str, *rows: str) -> str:
-    return tsi._tsv(header, *rows)
-
-
-TABLES = {**tsi.TABLES,
-          "itemstatcost": tsi.TABLES["itemstatcost"] + _table(
-              "Stat | *ID | Signed | Save Bits | Save Add | Save Param Bits | CSvBits",
-              "fireresist | 39 |  | 8 | 50 |  | ", "maxfireresist | 40 |  | 5 |  |  | ",
-              "item_allskills | 127 |  | 3 |  |  | ", "item_addskill_tab | 188 |  | 3 |  | 16 | ").split("\r\n", 1)[1],
-          "properties": tsi.TABLES["properties"] + _table("code | func1 | stat1 | val1", "res-fire | 1 | fireresist | ",
-                                                          "allskills | 1 | item_allskills | ",
-                                                          "skilltab | 10 | item_addskill_tab | ").split("\r\n", 1)[1],
-          "itemtypes": _table("Code | Equiv1 | Equiv2", "helm | armo | ", "armo |  | ", "rune | misc | ",
-                              "scha | char | ", "char | misc | "),
-          "armor": _table(tsi.ITEM + " | gemapplytype", "tcp | Test Cap | helm |  | 0 | 0 | 12 | 5 | 2 | 2 | 2 | 1"),
-          "gems": _table("code | helmMod1Code | helmMod1Param | helmMod1Min | helmMod1Max", "r01 | cast1 |  | 5 | 5"),
-          "sets": _table("index | PCode2a | PMin2a | PMax2a"),
-          "skills": _table("skill | *Id | charclass | reqlevel | reqskill1 | reqskill2 | reqskill3 | maxlvl | skilldesc",
-                           "Fire Blast | 0 | tst | 1 |  |  |  | 20 | ", "Big Blast | 1 | tst | 3 | Fire Blast |  |  | 20 | ",
-                           "Other Hit | 2 | oth | 1 |  |  |  | 20 | otherhit"),
-          "skilldesc": _table("skilldesc | SkillPage", "otherhit | 2"),
-          "elemtypes": _table("Elemental Type | Code", "None | ", "Fire | fire"),
-          "difficultylevels": _table("Name | ResistPenalty", "Normal | 0", "Nightmare | -40", "Hell | -100"),
-          "plrtype": _table("Name | Token", "Tester | TS", "Other | OT")}
-
-
-def animdata(recs: dict) -> bytes:
-    """An animdata.d2 with the records in bucket 0."""
-    body = b"".join(name.encode().ljust(8, b"\0") + struct.pack("<II", f, s) + bytes(144)
-                    for name, (f, s) in recs.items())
-    return struct.pack("<I", len(recs)) + body + bytes(4 * 255)
+from modkit.save_fixture import SHEET_TABLES as TABLES, animdata, sidecar, synthetic_template  # noqa: E402
+import test_save_items as tsi  # noqa: E402  (the loadout and the evidence paths)
 
 
 class Breakpoints(unittest.TestCase):
@@ -113,8 +80,8 @@ class Synthetic(unittest.TestCase):
                                                          "TSBLHTH": (5, 256), "TSA1HTH": (16, 256)}))
         self.t = si.Tables(self.dir / "excel")
         tmpl = self.dir / "Tmpl.d2s"
-        tmpl.write_bytes(tsi.synthetic_template())
-        tmpl.with_suffix(".d2rl").write_bytes(tsi.sidecar(tmpl.read_bytes()))
+        tmpl.write_bytes(synthetic_template())
+        tmpl.with_suffix(".d2rl").write_bytes(sidecar(tmpl.read_bytes()))
         loadout = json.loads(json.dumps(tsi.LOADOUT))
         loadout["items"][0]["add"] = {"res-fire": 30}
         loadout["items"].append({"normal": "Small Charm", "at": [1, 0], "add": {"allskills": 1}})
@@ -154,8 +121,8 @@ class Synthetic(unittest.TestCase):
     def test_skill_tab_reads_the_game_layer(self):
         tmpl = self.dir / "Other" / "Tmpl.d2s"
         tmpl.parent.mkdir()
-        tmpl.write_bytes(tsi.synthetic_template(cls=1, skills=1))
-        tmpl.with_suffix(".d2rl").write_bytes(tsi.sidecar(tmpl.read_bytes()))
+        tmpl.write_bytes(synthetic_template(cls=1, skills=1))
+        tmpl.with_suffix(".d2rl").write_bytes(sidecar(tmpl.read_bytes()))
         # class 1, tree page 2: the writer turns table param 1 * 3 + 1 = 4 into the game's layer 1 << 3 | 1 = 9 (#442);
         # table param 9 is class 3's first tab (layer 24) and gives nothing
         loadout = {"class": "Other", "name": "Tabber", "level": 4, "skills": {"Other Hit": 1},
