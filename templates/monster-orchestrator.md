@@ -10,7 +10,7 @@ sees work. You never touch art: no concept, mesh, texture, rig, clip or export, 
 
 - Work folder: `<work>` (`brief.md`, `HANDOFF.md`, `provenance.md`; the concept author writes `brief.md`)
 - Owner's brief (verbatim): "<text>". Request it before dispatching concept if it has yet to arrive.
-- Mod: `<repo>`, branch `<branch>` from `<base>`. Toolkit: `<path>` at `<commit>`.
+- Mod: `<repo>`, branch `<branch>` from `<base>`. Toolkit: `<path>` at `<commit>`, the `toolkit.version` pin.
 - Game slots allowed: `<slots>`
 
 ## Owner rules (verbatim)

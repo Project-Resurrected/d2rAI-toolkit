@@ -74,9 +74,11 @@ jobs:
           $v = (Get-Content $env:VERSION_FILE -Raw | ConvertFrom-Json).version
           if (-not $v) { throw "no version in $env:VERSION_FILE" }
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-      - name: Update the toolkit checkout
-        run: git -C "$env:D2R_TOOLKIT" pull -q --ff-only
-        continue-on-error: true  # a dirty or diverged checkout, or another job's pull, must not fail the run
+      - name: Check the toolkit and its version pin
+        # No pull: same rule as gate.yml, the toolkit version is the mod's toolkit.version pin.
+        run: |
+          py -3 "$env:D2R_TOOLKIT\tools\toolkit_path.py" --from . --strict
+          if ($LASTEXITCODE) { throw "toolkit not found, or it does not match the toolkit.version pin" }
       - name: Python packages
         # EDIT: the packages the mod's tools import
         run: py -3 -m pip install --quiet --disable-pip-version-check numpy Pillow

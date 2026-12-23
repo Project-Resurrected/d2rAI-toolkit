@@ -11,6 +11,14 @@ projects all land on the same folder.
 | PowerShell | `tools/ToolkitPath.ps1` | dot-source it, then `Find-D2rToolkit` |
 | CMake | `cmake/FindD2rToolkit.cmake` | `find_package(D2rToolkit)` sets `D2R_TOOLKIT_DIR` |
 
+## Which toolkit to use
+
+- **In a repo with a [`toolkit.version`](#toolkitversion)** (a mod or any other consumer), always use the toolkit worktree
+  at that pin, for authoring, gates and builds alike. Set `D2R_TOOLKIT` to it; [`tools/doctor.py`](doctor.md) prints the
+  commands that create it. `modkit preflight` refuses any other toolkit. A pin warning from a finder means you have the
+  wrong toolkit: switch before you go on.
+- **The latest toolkit `main`** is only for work on the toolkit itself and for pin bumps.
+
 ## The rules
 
 1. **Environment variable.** If `D2R_TOOLKIT` is set it is used, and it must be a toolkit folder. If it is not, that is

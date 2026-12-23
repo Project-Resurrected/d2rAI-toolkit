@@ -258,15 +258,13 @@ Agents that run the real game need somewhere to run it. Sharing the player's own
   may be using the machine.
 - Lanes use their own throwaway characters. They never move, rename or delete saves they did not create.
 
-### Targeted tests, full suite at milestones
+### Targeted tests only
 
 After a change, run only the checks for the code that changed: map each source file to the unit tests and game checks
 that exercise it, and run those, plus the build validator and, when startup could break, a boot smoke test. Docs-only
 changes need no unit tests unless a test reads the changed file. Push and open the PR as soon as these pass; CI and the
-reviewer run at the same time. Do not rerun what already passed on the same head. No full local suite is a condition for
-opening a PR. The full suite is
-slow and game-bound. Run it at milestones: end of a phase, before a big release, before the owner plays after many
-changes. And then one game at a time.
+reviewer run at the same time. Do not rerun what already passed on the same head. Never run or ask for a full local
+suite, also not at a milestone or before a release: hosted CI covers the rest.
 
 ### Test what players get
 
