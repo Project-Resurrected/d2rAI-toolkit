@@ -756,7 +756,8 @@ class PackPublishTests(MainBase):
         self.publish_to_host(out2, "1.1.0")
         gh = self.shared(out2)
         with self.validator() as runs:
-            self.assertTrue(gr.publish_feed(self.cfg, "1.1.0", out2, gh=gh, log=lambda *_: None, opener=self.served))
+            self.assertTrue(gr.publish_feed(self.cfg, "1.1.0", out2, gh=gh, log=lambda *_: None, opener=self.served,
+                                            init_feed=True))
         ids = sorted(p["content_id"] for p in json.loads((out2 / pr.CATALOG_MANIFEST).read_bytes())["packs"])
         self.assertEqual(len(ids), 5)
         self.assertEqual(runs, [(pr.CATALOG_MANIFEST, pr.FEED, [], ids)])

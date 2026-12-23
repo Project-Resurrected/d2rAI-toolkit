@@ -783,8 +783,73 @@ class SharedFeedPublishTests(PublishBase):
 
     def test_the_first_product_starts_the_feed(self):
         gh = SharedGh(feed=None)
-        self.publish(gh)
+        self.publish(gh, init_feed=True)
         self.assertEqual([p["product_id"] for p in json.loads(gh.feed)["products"]], ["mymod", "project-09"])
+
+    def test_a_missing_feed_is_refused_without_init_feed(self):
+        for dry_run in (False, True):
+            gh = self.gh_public()
+            with self.assertRaisesRegex(gr.PublishFailed, "has no feed.json.*--init-feed"):
+                gr.publish_feed(self.cfg, "1.2.3", self.dist, dry_run, gh=gh, log=self.log.append)
+            self.assertEqual(gh.catalog, {})
+
+    def failing_upload(self, fail_restore=False, corrupt=False):
+        """A gh whose feed upload deletes the old asset and then fails (or stores other bytes), as --clobber can."""
+        class Gh(SharedGh):
+            def __call__(self, args):
+                r = super().__call__(args)
+                if args[:2] == ["release", "upload"] and Path(args[3]).name == "feed.json" and \
+                        (fail_restore or len(self.feed_uploads()) == 1):
+                    if corrupt:
+                        self.catalog["feed.json"] = b"cut"
+                        return r
+                    del self.catalog["feed.json"]
+                    return subprocess.CompletedProcess(args, 1, "", "HTTP 502")
+                return r
+        return Gh(feed=pr.json_bytes(shared_feed_now()), published=(self.dist / "release-manifest.json").read_bytes())
+
+    def test_a_failed_upload_puts_the_previous_feed_back(self):
+        for corrupt in (False, True):
+            gh = self.failing_upload(corrupt=corrupt)
+            before = gh.feed
+            with self.assertRaisesRegex(gr.PublishFailed, "the previous feed was put back"):
+                gr.publish_feed(self.cfg, "1.2.3", self.dist, gh=gh, log=self.log.append)
+            self.assertEqual(gh.catalog, {"feed.json": before})  # and the lock is dropped
+
+    def test_a_newer_feed_of_another_publisher_is_left_alone(self):
+        theirs = pr.json_bytes(shared_feed_now(other_product("third-1.0.0") | {"product_id": "third"}))
+
+        def race(n):
+            if n == 3:  # after our upload, before the read-back
+                gh.catalog["feed.json"] = theirs
+        gh = self.gh_public(feed=pr.json_bytes(shared_feed_now()), on_feed_download=race)
+        with self.assertRaisesRegex(gr.PublishFailed, "left alone"):
+            gr.publish_feed(self.cfg, "1.2.3", self.dist, gh=gh, log=self.log.append)
+        self.assertEqual(gh.feed, theirs)
+        self.assertEqual(len(gh.feed_uploads()), 1)
+
+    def test_a_failed_read_back_never_removes_a_good_upload(self):
+        for broken, why in (({3}, "new feed is live"), ({3, 4}, "state is unknown")):
+            gh = self.gh_public(feed=pr.json_bytes(shared_feed_now()))
+            before = gh.feed
+
+            def flaky(args, gh=gh, broken=broken):
+                r = gh(args)
+                if args[:2] == ["release", "download"] and "feed.json" in args and gh.feed_downloads in broken:
+                    return subprocess.CompletedProcess(args, 1, "", "HTTP 503")
+                return r
+            with self.assertRaisesRegex(gr.PublishFailed, why):
+                gr.publish_feed(self.cfg, "1.2.3", self.dist, gh=flaky, log=self.log.append)
+            self.assertIn(b"mymod-1.2.3", gh.feed)
+            self.assertEqual(len(gh.feed_uploads()), 1)
+        self.assertEqual((self.dist / "previous-feed" / "feed.json").read_bytes(), before)
+
+    def test_a_failed_restore_says_so_and_keeps_the_bytes(self):
+        gh = self.failing_upload(fail_restore=True)
+        before = gh.feed
+        with self.assertRaisesRegex(gr.PublishFailed, "could NOT be put back"):
+            gr.publish_feed(self.cfg, "1.2.3", self.dist, gh=gh, log=self.log.append)
+        self.assertEqual((self.dist / "previous-feed" / "feed.json").read_bytes(), before)
 
     def test_the_feed_release_must_exist_and_never_be_latest(self):
         for home, why in (("", "create it once"), ("false false", "pre-release"), ("true true", "pre-release")):
@@ -903,6 +968,10 @@ class SharedFeedPublishTests(PublishBase):
             self.assertEqual(gr.main(["--config", str(cfg_file), "1.2.3", "--feed", str(self.dist)]), 0)
         self.assertEqual([p["product_id"] for p in json.loads(gh.feed)["products"]], ["other", "mymod", "project-09"])
         self.assertNotIn("release create", [" ".join(c[:2]) for c in gh.calls])
+        gh = self.gh_public()
+        with mock.patch.object(gr, "gh_runner", gh), mock.patch("sys.stdout"):
+            self.assertEqual(gr.main(["--config", str(cfg_file), "1.2.3", "--feed", str(self.dist), "--init-feed"]), 0)
+        self.assertIn(b"mymod-1.2.3", gh.feed)
         gh = SharedGh(feed=pr.json_bytes(shared_feed_now()))  # the product release is still a draft
         with mock.patch.object(gr, "gh_runner", gh), mock.patch("sys.stderr") as err:
             self.assertEqual(gr.main(["--config", str(cfg_file), "1.2.3", "--feed", str(self.dist)]), 1)
