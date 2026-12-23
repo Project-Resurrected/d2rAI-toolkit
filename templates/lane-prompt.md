@@ -1,6 +1,6 @@
 # Lane: <issue number and short title>
 
-Read `AGENTS.md` and follow the toolkit (`D2R_TOOLKIT`). Lane: `<lane-name>`.
+Read `AGENTS.md` and follow the toolkit at the `toolkit.version` pin (`D2R_TOOLKIT`). Lane: `<lane-name>`.
 
 ## Goal
 <One outcome and why it matters; reference the issue.>

@@ -34,11 +34,11 @@ Do this in a fresh clone (or a new worktree), with nothing from your own machine
 
 ```
 git clone <repo> check && cd check
-py -3 -m unittest discover tests
 py -3 <toolkit>/tools/check_public.py --portability --no-history
 ```
 
-The first command proves the tests need nothing outside the checkout. The second is the privacy and portability scan.
+This is the privacy and portability scan. Hosted CI runs the tests in a clean checkout, which proves they need nothing
+outside it.
 
 ## Privacy and portability scan
 

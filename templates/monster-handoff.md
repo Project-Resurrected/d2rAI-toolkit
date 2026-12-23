@@ -1,7 +1,7 @@
 # <Monster> (<mod>#<issue>): handoff for <next phase>
 
 Write this in the work folder at each phase handoff and before context fills. The next session reads it with the brief
-and provenance. Toolkit main is `<commit>`. Replace every `<...>`; delete what does not apply.
+and provenance. The toolkit is at `<commit>`, the mod's `toolkit.version` pin. Replace every `<...>`; delete what does not apply.
 
 ## State
 

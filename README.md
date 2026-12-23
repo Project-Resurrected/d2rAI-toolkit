@@ -254,8 +254,8 @@ auto Spawn(d2r::Game* game, void* room, int32_t x, int32_t y, int32_t monster, i
 }
 ```
 
-**5. Tests and ships.** Each lane runs its named checks in a game slot and opens a PR. The orchestrator merges, runs
-the full suite, and releases. Expect several rounds: the first map run always finds something.
+**5. Tests and ships.** Each lane runs its named checks in a game slot and opens a PR. The orchestrator merges
+and releases. Expect several rounds: the first map run always finds something.
 
 ### A simple data change
 
@@ -294,7 +294,7 @@ with 0 errors, installs with the game closed, and adds a row to the project's `T
 | [`downloader/`](downloader/) | The player-facing Win32 installer and updater, configured by one header file |
 | [`tools/`](tools/) | CascLib build, game image dump, Ghidra scripts, `check_public.py` and the git hooks |
 | [`examples/showcase/`](examples/showcase/) | A small mod that builds with 0 errors: a reworked class skill, an item skill with a new missile, a bigger stash |
-| [`tests/`](tests/) | Unit tests (`py -3 -m unittest discover tests`) |
+| [`tests/`](tests/) | Unit tests (`py -3 -m unittest discover tests -p "test_<area>*.py"`) |
 
 ## Skills
 
@@ -362,7 +362,7 @@ flowchart LR
 - **You decide**, the **orchestrator** plans, writes lane prompts and squash-merges, a separate **reviewer** checks each
   PR, and **lanes** each do one bug or feature and open a PR. Lanes never merge. The orchestrator never implements.
 - Strong models where judgement matters (orchestrator, reviewer, engine work), cheaper ones for routine lanes.
-- Issues as the work list, at most 2 fix cycles per PR, targeted tests per lane, and the full test suite at milestones.
+- Issues as the work list, at most 2 fix cycles per PR, and targeted tests per lane; hosted CI covers the rest.
 - Every merged fix gets released. The agent asks you before anything public, paid or destructive.
 
 The full method, with failure modes and a starter checklist, is in **[docs/ai-workflow.md](docs/ai-workflow.md)**.

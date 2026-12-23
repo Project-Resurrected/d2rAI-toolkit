@@ -28,7 +28,7 @@ Contents: [Quick start](#quick-start) · [Why slots](#why-slots) · [The config 
 [Slots, locks and the queue](#slots-locks-and-the-queue) · [Controlling the game](#controlling-the-game) ·
 [The harness protocol](#the-harness-protocol) · [Writing and running checks](#writing-and-running-checks) ·
 [Screenshots and results](#screenshots-and-results) · [Test what players get](#test-what-players-get) ·
-[Targeted tests and the full suite](#targeted-tests-and-the-full-suite) · [Who runs the check](#who-runs-the-check) ·
+[Targeted tests](#targeted-tests) · [Who runs the check](#who-runs-the-check) ·
 [Evidence levels](#evidence-levels) · [Practical hazards](#practical-hazards) · [Troubleshooting](#troubleshooting)
 
 ## Quick start
@@ -849,10 +849,10 @@ This is test-only. It needs the slot lock held by `MODKIT_RUN`, refuses slot 1 a
 only the slot's installed copy (the original is saved beside it as `lvlprest.txt.force-ds1.orig`). `--reset` or a
 reinstall of the slot undoes it. The mod must ship its own `lvlprest.txt`.
 
-## Targeted tests and the full suite
+## Targeted tests
 
-The full suite is slow and needs the game. Do not run it after every change. No full local suite is ever a condition
-for opening a PR.
+Run only what covers the change. Never run or ask for a full local suite, also not at a milestone or before a release:
+hosted CI covers the rest.
 
 | When | Run |
 |---|---|
@@ -860,7 +860,6 @@ for opening a PR.
 | A change that could break startup | The `smoke` tag: `config-sane`, `game-starts`, `main-menu-visible`, `no-new-crash-files`. |
 | A change in one area | The checks for that area only. Tag your checks by area (`skills`, `stash`, `ui`), and keep a short table in your project: *source file or data table, then checks that exercise it*. Run those, plus `smoke`. |
 | Something player-facing | The same checks on a slot with the **release install**. |
-| Milestones: end of a phase, before a big release, before the owner plays after many changes | Everything, one game at a time. |
 
 The unit tests of the tools themselves are in `tests/` (`test_testing_*.py`, `test_release_*.py`) and use fakes, so they
 need no game and no server:
