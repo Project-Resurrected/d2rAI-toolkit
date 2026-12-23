@@ -64,7 +64,7 @@ for specific pipelines. Linux calibration and memory watching have their own pla
 Live sign-off is optional. Its built-in backends need project-supplied runners, lock handling and a test harness
 with the [sign-off verbs](../assetkit/signoff/HARNESS.md). Use the fork's [slot workflow](testing.md) for live checks
 and capture before calling the offline sign-off comparison. A project can configure a compatible sign-off backend
-and seat hook. The upstream `seats = "testing"` adapter requires a shared seat API supplied by that framework.
+and seat hook.
 
 ## Preview an authored monster
 

@@ -20,10 +20,6 @@ The seat hook (settings `seats`) runs around every backend run. A machine that r
 budget of how many games may run at once; without it two projects start games together and both runs fail or slow down.
 
   "none" (default)   no budget: every run may start
-  "testing"          the toolkit's own seat budget (testing/game_slots.py "Shared seats"): one machine-wide seat,
-                     taken before the run, given back after it, also when it fails (the slot lock stays the
-                     backend's); settings
-                     `seats_config` names the testing.toml (else TESTING_CONFIG / ./testing.toml)
   "<module>:<attribute>"   a callable hook(settings) returning an object with acquire(req, wait_s, log) -> bool
                            and release(req)
 
@@ -129,69 +125,10 @@ class NoSeats:
         return None
 
 
-class TestingSeats:
-    """The toolkit's seat budget (testing/game_slots.py): one machine-wide seat, held for the run."""
-    name = "testing"
-
-    def __init__(self, settings: dict):
-        self.settings = settings
-        self._cfg = None
-
-    def cfg(self):
-        if self._cfg is None:
-            import sys
-            root = Path(__file__).resolve().parents[2]
-            if str(root / "testing") not in sys.path:
-                sys.path.insert(0, str(root / "testing"))
-            import testing_config as tc
-            self._cfg = tc.load(self.settings.get("seats_config") or None)
-        return self._cfg
-
-    def _slots(self):
-        import sys
-        self.cfg()
-        slots = sys.modules.get("game_slots") or importlib.import_module("game_slots")
-        if not all(hasattr(slots, name) for name in ("take_seat", "release_seat", "budget", "publish_want", "withdraw_want")):
-            raise SystemExit("assetkit.signoff: the testing framework has no shared seat API; configure a project seat hook")
-        return slots
-
-    def acquire(self, req: RunRequest, wait_s: float = 0, log=print, poll_s: float = 5.0, sleep=time.sleep) -> bool:
-        """One machine-wide seat for the run's slot (no budget.json: nothing to take). The slot lock stays the
-        backend's: a backend that locks the slot itself would refuse a slot this hook had locked. While it waits, the
-        hook publishes game.want.<project> so projects that yield make room."""
-        import os
-        gs = self._slots()
-        cfg = self.cfg()
-        deadline = time.monotonic() + max(wait_s, float(cfg["seats"].get("wait") or 0))
-        published = False
-        try:
-            while True:
-                k, msg = gs.take_seat(cfg, req.slot, req.holder, os.getpid())
-                if k is not None:
-                    log("seat: %s" % (msg if k else "no seat budget on this machine"))
-                    return True
-                if not published and gs.budget(cfg):
-                    published = bool(gs.publish_want(cfg, 1))
-                left = deadline - time.monotonic()
-                if left <= 0:
-                    log("seat: %s" % msg)
-                    return False
-                log("seat: %s; waiting (about %d s left)" % (msg, int(left)))
-                sleep(min(poll_s, max(left, 0.0)))
-        finally:
-            if published:
-                gs.withdraw_want(cfg)
-
-    def release(self, req: RunRequest) -> None:
-        self._slots().release_seat(self.cfg(), req.slot, req.holder)
-
-
 def seat_hook(settings: dict):
     spec = settings.get("seats") or "none"
     if spec == "none":
         return NoSeats()
-    if spec == "testing":
-        return TestingSeats(settings)
     obj = _load(spec)
     return obj(settings)
 
