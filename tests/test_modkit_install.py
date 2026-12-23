@@ -77,6 +77,87 @@ class InstallTests(unittest.TestCase):
                 self.assertIn("(0 written", mi.install(proj, game))
 
 
+class DroppedPluginTests(unittest.TestCase):
+    """A DLL that mod.json dropped goes only when the record proves an earlier install of this mod put it there."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.proj, self.game = Path(tmp.name) / "proj", Path(tmp.name) / "game"
+        write(self.proj / "out" / "data" / "a.txt", "1")
+        write(self.game / "D2R.exe", "")
+        for n in ("a", "b"):
+            write(self.proj / f"{n}.dll", f"our {n}")
+        self.d2rl = self.game / "mods" / "M" / "d2rloader"
+        self.plugins = self.d2rl / "plugins"
+        self.record = self.d2rl / mi.PLUGIN_RECORD
+
+    def install(self, *plugins: str) -> str:
+        write(self.proj / "mod.json", json.dumps({"name": "M", "plugins": list(plugins)}))
+        with mock.patch.object(mi, "game_running", lambda: False), \
+                mock.patch.object(mi, "configured_slot", lambda g: None):
+            return mi.install(self.proj, self.game)
+
+    def names(self) -> set[str]:
+        return {p.name for p in self.plugins.iterdir()}
+
+    def test_dropped_goes_and_everything_else_stays(self):
+        self.install("a.dll", "b.dll")
+        write(self.plugins / "user.dll", "added by hand")
+        write(self.plugins / "companion.dll", "companion")
+        write(self.d2rl / "companions-installed.json", json.dumps(["d2rloader/plugins/companion.dll"]))
+        others = [self.game / "mods" / "Other" / "d2rloader" / "plugins" / "b.dll",
+                  self.game / "d2rloader" / "plugins" / "b.dll"]
+        for p in others:
+            write(p, "our b")  # the same name and bytes, in another mod and in the game-wide folder
+        out = self.install("a.dll")
+        self.assertEqual(self.names(), {"a.dll", "user.dll", "companion.dll"})
+        self.assertIn("removed plugins mod.json dropped: b.dll", out)
+        self.assertTrue(all(p.is_file() for p in others))
+
+    def test_changed_since_the_install_is_kept(self):
+        self.install("a.dll", "b.dll")
+        write(self.plugins / "b.dll", "the user's own build")
+        self.assertIn("b.dll (changed since", self.install("a.dll"))
+        self.assertIn("b.dll", self.names())
+
+    def test_a_companion_that_took_over_the_name_is_kept(self):
+        for text, why in (('["d2rloader/plugins/B.dll"]', "a companion uses it"), ("{broken", "unreadable")):
+            with self.subTest(why):
+                self.install("a.dll", "b.dll")
+                write(self.d2rl / "companions-installed.json", text)
+                self.assertIn(why, self.install("a.dll"))
+                self.assertIn("b.dll", self.names())
+
+    def test_without_a_usable_record_of_this_mod_nothing_goes(self):
+        other = json.dumps({"mod": "Other", "plugins": {"b.dll": mi.sha256(self.proj / "b.dll")}})
+        for text in (None, "{broken", "[]", other):
+            with self.subTest(text):
+                self.install("a.dll", "b.dll")
+                self.record.unlink()
+                if text:
+                    write(self.record, text)
+                self.assertIn("b.dll (no install record", self.install("a.dll"))
+                self.assertIn("b.dll", self.names())
+
+    def test_a_record_cannot_point_outside_the_plugin_folder(self):
+        self.install("a.dll")
+        victim = self.game / "mods" / "Other" / "x.dll"
+        write(victim, "x")
+        write(self.record, json.dumps({"mod": "M", "plugins": {
+            "../../../Other/x.dll": mi.sha256(victim), str(victim): mi.sha256(victim)}}))
+        self.install("a.dll")
+        self.assertTrue(victim.is_file())
+
+    def test_a_running_game_deletes_nothing(self):
+        self.install("a.dll", "b.dll")
+        write(self.proj / "mod.json", json.dumps({"name": "M", "plugins": ["a.dll"]}))
+        with mock.patch.object(mi, "game_running", lambda: True), \
+                mock.patch.object(mi, "configured_slot", lambda g: None), self.assertRaises(RuntimeError):
+            mi.install(self.proj, self.game)
+        self.assertIn("b.dll", self.names())
+
+
 class NamespaceTests(unittest.TestCase):
     def metadata(self, mod: dict) -> dict:
         with tempfile.TemporaryDirectory() as tmp:
