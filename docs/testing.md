@@ -93,7 +93,7 @@ What makes a slot independent:
 - **Owner on screen.** `game_ctl.py start` launches a hard link of the loader named after the slot's lock owner
   (`D2RLoader-s8-agent-492-uberdiab.exe` in Task Manager) and puts the owner in front of the window title
   (`[S8 #492 agent-492-uberdiab] Diablo II: Resurrected` on the taskbar and in alt-tab). `#492` is the owner's first
-  all-digit part. `game_slots.py status` prints the names it matches.
+  all-digit part. `game_slots.py status <N> --verbose` prints the names it matches.
 - **Own loader config.** `setup` writes `default_mod = <mod.folder>` into the slot's copy of the loader config. A later
   `setup` does not overwrite that file, so edits you make in a slot stay.
 - **Straight to character select.** `setup` (and `slot_install.py`, `release_install.py`) writes `"First Time": 1`
@@ -132,7 +132,8 @@ repo: `~/.d2r-modkit/slots.toml` (or `--slots-file F`, or `MODKIT_SLOTS_FILE`). 
 
 With the file present, `game_slots.py lock` (and the lock a `game_ctl.py start` or `game_checks.py run` takes) refuses a
 slot another project owns, or an owned slot when no project is given. Give your project with `--project NAME` or
-`MODKIT_PROJECT`. `lock any` picks the project's own slots first, then unowned ones, and never another project's. Slots
+`MODKIT_PROJECT`; without either, a command run inside a mod checkout takes the repo name from its `.d2r-project.toml`
+(`repo = "owner/mod-a"` is `mod-a`). `lock any` picks the project's own slots first, then unowned ones, and never another project's. Slots
 not listed are free for all. No file: nothing is enforced. A file that cannot be read refuses every lock. See
 `testing/slot_registry.py`.
 
@@ -193,7 +194,7 @@ Creating the folder is atomic, so two agents never both win. The rules:
 - **Slot 1:** always refused.
 
 ```sh
-python testing/game_slots.py status                          # every slot: folder, running processes, lock, savepath
+python testing/game_slots.py status [N ...] [--verbose]      # a short line per slot; verbose: folder, processes, savepath
 python testing/game_slots.py list                            # tab separated: number, own|free|locked, folder
 python testing/game_slots.py setup N [N ...]|--all [--link] [--dry-run]    # make or sync slots; alias: sync
 python testing/game_slots.py lock N|any [OWNER] [--wait SECONDS]
@@ -662,7 +663,7 @@ Do not put them under captured or use them to clear a missing runtime mode.
 ### Slot commands for a lane
 
 The [testing skill](../.agents/skills/d2r-in-game-testing/SKILL.md) sets the sequence and safety rules.
-Set `MODKIT_RUN=<lane>` for every run and `MODKIT_PROJECT=<project>` when a slot registry is configured. Set
+Set `MODKIT_RUN=<lane>` for every run and `MODKIT_PROJECT=<project>` when a slot registry is configured and [its default](#slot-owners-d2r-modkitslotstoml) does not fit. Set
 `MODKIT_TESTING_CONFIG` unless using `./modkit-testing.toml`. PowerShell uses `$env:NAME='value'`.
 Run the Python scripts below from `<toolkit>/testing/` or use their full paths.
 
@@ -692,7 +693,7 @@ identities. Use the actual installed SHA even if the PR has since merged.
 
 ```sh
 python testing/slot_finish.py --slot <N> --sha <full installed SHA> --kind <candidate or merged> --evidence "<file comparisons or private evidence path>"
-python testing/game_slots.py status
+python testing/game_slots.py status <N>
 ```
 
 `slot_finish.py` takes the lane's source and file verification as input. It checks lock ownership, stopped state and

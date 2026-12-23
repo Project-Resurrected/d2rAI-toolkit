@@ -497,7 +497,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--strip-png", action="store_true", help="strip text/EXIF chunks from tracked PNG files, then exit")
     ap.add_argument("--portability", action="store_true",
                     help="also flag fixed drive paths (X:/dir) in scripts and config files (docs exempt)")
-    ap.add_argument("--quiet", action="store_true", help="print hits only")
+    ap.add_argument("--quiet", action="store_true", help="print hits only, nothing when clean")
     args = ap.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):   # a long report must not die on console encoding
         if hasattr(stream, "reconfigure"):
@@ -545,15 +545,15 @@ def main(argv: list[str] | None = None) -> int:
 def report(sc: Scanner, tpath: Path, terms: list[str] | None, what: str, quiet: bool) -> int:
     for h in sc.hits:
         print(h)
-    if terms is None and not quiet:
-        print(f"check_public: no private terms file at {tpath} (set ${ENV_TERMS} or --terms): "
-              "ran the generic checks only", file=sys.stderr)
+    no_terms = f"no private terms file at {tpath} (set ${ENV_TERMS} or --terms): ran the generic checks only"
     if sc.hits:
+        if terms is None and not quiet:
+            print(f"check_public: {no_terms}", file=sys.stderr)
         print(f"check_public: {len(sc.hits)} problem(s) in {what}. Private terms are shown as '#N' "
               "(line N of the terms file, counting only term lines).", file=sys.stderr)
         return 1
-    if not quiet:
-        mode = "generic checks" if terms is None else f"generic checks + {len(terms)} private term(s)"
+    if not quiet:  # one line, also without a terms file
+        mode = no_terms if terms is None else f"generic checks + {len(terms)} private term(s)"
         print(f"check_public: OK, scanned {what} ({mode})")
     return 0
 
