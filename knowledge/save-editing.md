@@ -103,4 +103,4 @@ Bits are least-significant-first.
   play checks.
 - Format is permanent per character. Keep the backup until a Save and Exit has round-tripped.
 - The toolkit has no item parser or editor yet. This is a procedure, not a tool. A supported writer is planned in
-  [#435](https://github.com/synpoox/d2rAI-toolkit/issues/435).
+  [#435](https://github.com/Project-Resurrected/d2rAI-toolkit/issues/435).

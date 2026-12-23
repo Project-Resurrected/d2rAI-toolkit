@@ -646,7 +646,8 @@ def catalog_feed(cfg: dict, man: dict, man_bytes: bytes, manifest_url: str, curr
     """feed.json, schema 3: this product recommends this release; catalog.upcoming are listed without artifacts.
 
     `current`: the shared catalog feed as it is now (catalog.feed_url). Every other product keeps its entry and its
-    place; this product's entry is replaced where it was (an upcoming product becomes available) or added at the end;
+    place; this product's entry is replaced where it was (an upcoming product becomes available) or added at the end,
+    and the same release keeps the manifest_url it was published with (repos.github may have moved since);
     catalog.upcoming adds the IDs the feed does not list yet. Without it the feed lists only this product and
     catalog.upcoming."""
     mine = {"product_id": man["product_id"], "availability": "available",
@@ -654,6 +655,10 @@ def catalog_feed(cfg: dict, man: dict, man_bytes: bytes, manifest_url: str, curr
                             "manifest_sha256": hashlib.sha256(man_bytes).hexdigest()}}
     products = [copy.deepcopy(p) for p in (current or {}).get("products") or []]
     at = next((i for i, p in enumerate(products) if p.get("product_id") == mine["product_id"]), None)
+    old = products[at].get("recommended") or {} if at is not None else {}
+    pin = lambda r: [r.get(k) for k in ("release_id", "manifest_size", "manifest_sha256")]  # noqa: E731
+    if pin(old) == pin(mine["recommended"]):  # launchers refuse a known release whose manifest_url changed
+        mine["recommended"]["manifest_url"] = old["manifest_url"]
     if at is None:
         products.insert(next((i for i, p in enumerate(products) if p.get("availability") == "upcoming"), len(products))
                         if current else 0, mine)

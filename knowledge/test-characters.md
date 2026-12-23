@@ -39,7 +39,7 @@ Use the tables of the mod the save belongs to (`<mod>/out/data/global/excel`), n
   Take them from the mod's documentation or a published calculator and name the source in the report.
 - **Inventory:** charms go in rows the mod's inventory grid counts as active. The class's Torch and one Annihilus are
   standard from endgame up; add skill grand charms and resist small charms to fill.
-- **Skill-tab grand charms** may give no bonus until [#442](https://github.com/synpoox/d2rAI-toolkit/issues/442) is
+- **Skill-tab grand charms** may give no bonus until [#442](https://github.com/Project-Resurrected/d2rAI-toolkit/issues/442) is
   fixed, even though `--decode` shows the stat. In the load check, confirm the skill level really rises before counting it.
 - **Belt:** test characters get a full belt of Full Rejuvenation Potions by default: `"belt": "rvl"` fills every
   slot of the equipped belt (the `modkit/save_items.py` docstring).
@@ -76,7 +76,7 @@ A character on the selection screen proves nothing about its items ([save-editin
 | Weapon | Mang Song's Lesson, corrupted to 6 sockets: 4 Rainbow Facets (fire), 2 Ist |
 | Armor and helm | Ormus' Robes with +Combustion; Harlequin Crest, corrupted to 2 sockets with 2 Um |
 | Other slots | Tal Rasha amulet and belt, Magefist, Sandstorm Trek, Stone of Jordan, rare cast-rate ring |
-| Charms | Sorceress Hellfire Torch, Annihilus, 3 fire skill grand charms (bonus unconfirmed, [#442](https://github.com/synpoox/d2rAI-toolkit/issues/442)), 2 resist small charms |
+| Charms | Sorceress Hellfire Torch, Annihilus, 3 fire skill grand charms (bonus unconfirmed, [#442](https://github.com/Project-Resurrected/d2rAI-toolkit/issues/442)), 2 resist small charms |
 
 The file shows every writer feature; it is not a checked resist setup. Its fire and cold resist from items is low for
 Hell, so total the resists and add charms or swap items before reusing it for mapping.

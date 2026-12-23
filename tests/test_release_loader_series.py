@@ -22,7 +22,7 @@ def load(path: Path):
 class LauncherFixtureTests(unittest.TestCase):
     def test_source_names_the_launcher_commit(self):
         repo, commit = (FIXTURES / "SOURCE").read_text("utf-8").split()
-        self.assertEqual(repo, "https://github.com/synpoox/resurrected-launcher")
+        self.assertEqual(repo, "https://github.com/Project-Resurrected/resurrected-launcher")
         self.assertRegex(commit, r"^[0-9a-f]{40}$")
 
     def test_valid_manifests_pass(self):

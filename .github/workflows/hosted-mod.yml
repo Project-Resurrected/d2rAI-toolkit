@@ -17,7 +17,7 @@ on:
       toolkit-repository:
         description: Repository of the toolkit; must stay public and trusted (its code runs in every job)
         type: string
-        default: synpoox/d2rAI-toolkit
+        default: Project-Resurrected/d2rAI-toolkit
       python-version:
         type: string
         default: '3.13'

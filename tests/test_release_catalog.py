@@ -823,6 +823,22 @@ class SharedFeedPublishTests(PublishBase):
         self.assertFalse(gr.publish_feed(self.cfg, "1.2.3", self.dist, gh=gh, log=self.log.append))
         self.assertEqual(len(gh.feed_uploads()), 1)
 
+    def test_a_moved_repository_keeps_the_published_pointer(self):
+        """Launchers refuse a known release whose manifest_url changed; only the next release gets the new owner."""
+        gh = self.gh_public(feed=pr.json_bytes(shared_feed_now()))
+        gr.publish_feed(self.cfg, "1.2.3", self.dist, gh=gh, log=self.log.append)
+        before = gh.feed
+        self.cfg["repos"]["github"] = "new-owner/my-mod"
+        self.assertFalse(gr.publish_feed(self.cfg, "1.2.3", self.dist, gh=gh, log=self.log.append))
+        self.assertEqual(gh.feed, before)
+        man = {**json.loads((self.dist / "release-manifest.json").read_bytes()), "release_id": "mymod-1.2.4"}
+        after = pr.catalog_feed(self.cfg, man, pr.json_bytes(man), pr.asset_url(self.cfg, "1.2.4", pr.CATALOG_MANIFEST),
+                                json.loads(before))
+        was, now = json.loads(before)["products"], after["products"]
+        self.assertEqual([now[0], now[2]], [was[0], was[2]])
+        self.assertEqual(now[1]["recommended"]["manifest_url"],
+                         "https://github.com/new-owner/my-mod/releases/download/v1.2.4/release-manifest.json")
+
     def test_dry_run_checks_but_sends_nothing(self):
         gh = SharedGh(feed=pr.json_bytes(shared_feed_now()))
         self.publish(gh, dry_run=True, skip_launcher_validation=False)
