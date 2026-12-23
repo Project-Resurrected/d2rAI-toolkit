@@ -816,6 +816,34 @@ class SharedFeedPublishTests(PublishBase):
                 gr.publish_feed(self.cfg, "1.2.3", self.dist, gh=gh, log=self.log.append)
             self.assertEqual(gh.catalog, {"feed.json": before})  # and the lock is dropped
 
+    def test_a_newer_feed_of_another_publisher_is_left_alone(self):
+        theirs = pr.json_bytes(shared_feed_now(other_product("third-1.0.0") | {"product_id": "third"}))
+
+        def race(n):
+            if n == 3:  # after our upload, before the read-back
+                gh.catalog["feed.json"] = theirs
+        gh = self.gh_public(feed=pr.json_bytes(shared_feed_now()), on_feed_download=race)
+        with self.assertRaisesRegex(gr.PublishFailed, "left alone"):
+            gr.publish_feed(self.cfg, "1.2.3", self.dist, gh=gh, log=self.log.append)
+        self.assertEqual(gh.feed, theirs)
+        self.assertEqual(len(gh.feed_uploads()), 1)
+
+    def test_a_failed_read_back_never_removes_a_good_upload(self):
+        for broken, why in (({3}, "new feed is live"), ({3, 4}, "state is unknown")):
+            gh = self.gh_public(feed=pr.json_bytes(shared_feed_now()))
+            before = gh.feed
+
+            def flaky(args, gh=gh, broken=broken):
+                r = gh(args)
+                if args[:2] == ["release", "download"] and "feed.json" in args and gh.feed_downloads in broken:
+                    return subprocess.CompletedProcess(args, 1, "", "HTTP 503")
+                return r
+            with self.assertRaisesRegex(gr.PublishFailed, why):
+                gr.publish_feed(self.cfg, "1.2.3", self.dist, gh=flaky, log=self.log.append)
+            self.assertIn(b"mymod-1.2.3", gh.feed)
+            self.assertEqual(len(gh.feed_uploads()), 1)
+        self.assertEqual((self.dist / "previous-feed" / "feed.json").read_bytes(), before)
+
     def test_a_failed_restore_says_so_and_keeps_the_bytes(self):
         gh = self.failing_upload(fail_restore=True)
         before = gh.feed

@@ -365,9 +365,11 @@ What changes with `feed_url` set:
      `RESURRECTED_VALIDATE_RELEASE`).
   4. It downloads the feed once more; if it changed in the meantime it stops without uploading.
   5. It replaces `feed.json` (`gh release upload --clobber`), downloads it back, compares, and deletes `feed.lock`.
-     `--clobber` deletes the old asset first, so when the upload or the comparison fails it puts the previous feed back.
-     The error says whether that worked; if not, the previous feed is in `dist/previous-feed/feed.json` and the error
-     has the command that uploads it. Run that before anything else.
+     `--clobber` deletes the old asset first, so when the upload or the comparison fails it looks at the live feed: if
+     there is none, or a damaged one, it puts the previous feed back. Any other valid feed stays. When the live feed
+     cannot be read it uploads nothing. The error says what happened. If the feed may still be missing, the previous one
+     is in `dist/previous-feed/feed.json` and the error has the command that uploads it: look at the feed release first,
+     and run it only when no valid feed is there.
 
   So the order is always: the manifest is public first, then the feed points at it.
 - It refuses when the feed release is missing, a draft or not a pre-release; when it has no `feed.json` (unless

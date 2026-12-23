@@ -474,7 +474,8 @@ def publish_feed(cfg: dict, version: str, dist, dry_run=False, gh=gh_runner, log
        launcher rule and $RESURRECTED_VALIDATE_RELEASE.
     4. Recheck every pack on its public release. Download feed.json again: it must still be the one merged into,
        else another publish got in and this one stops.
-    5. Upload it (--clobber), download it back and compare; when either fails, put the previous feed back. Drop the lock.
+    5. Upload it (--clobber), download it back and compare; when that left no valid feed, put the previous one
+       back. Drop the lock.
 
     A feed release without a feed.json is refused unless init_feed (the very first publish): a feed that got lost must
     be put back, not started again without the other products.
@@ -556,28 +557,36 @@ def publish_feed(cfg: dict, version: str, dist, dry_run=False, gh=gh_runner, log
                     log(f"warning: could not drop the feed lock: gh release delete-asset {tag} {FEED_LOCK} -R {repo} -y")
 
 
-def _restore_feed(repo, tag, tmp, dist, fetch, gh, previous) -> str:
-    """After a failed feed upload: put the `previous` bytes back (--clobber deletes before it uploads). What happened."""
+def _restore_feed(repo, tag, tmp, dist, fetch, gh, previous, new) -> str:
+    """After a failed feed upload or read-back: put the `previous` bytes back, but only when the live feed is confirmed
+    missing (--clobber deletes before it uploads) or not a valid feed. Any other feed, `new` or somebody else's, stays;
+    when the live feed cannot be read nothing is uploaded. Returns what happened."""
     import package_release as pr
     if previous is None:
         return "there was no previous feed to put back"
-
-    def live(where):
+    try:
+        live = fetch(tag, repo, pr.FEED, tmp / "after")
+        if live == previous:
+            return "the previous feed is still in place"
+        if live == new:
+            return "the new feed is live after all, so nothing was put back"
         try:
-            return fetch(tag, repo, pr.FEED, tmp / where)
-        except PublishFailed:
-            return None
-
-    if live("after") == previous:
-        return "the previous feed is still in place"
-    gh(["release", "upload", tag, str(tmp / "now" / pr.FEED), "-R", repo, "--clobber"])
-    if live("restored") == previous:
-        return "the previous feed was put back"
+            if live is not None:
+                pr.read_feed(tmp / "after" / pr.FEED)
+                return "another valid feed is live now (another publish?), so it was left alone"
+        except ValueError:
+            pass  # cut or damaged: replace it
+        gh(["release", "upload", tag, str(tmp / "now" / pr.FEED), "-R", repo, "--clobber"])
+        if fetch(tag, repo, pr.FEED, tmp / "restored") == previous:
+            return "the previous feed was put back"
+        why = "the previous feed could NOT be put back, so launchers may have no feed now"
+    except PublishFailed as e:
+        why = f"the live feed cannot be read, so its state is unknown: {e}"
     saved = dist / "previous-feed" / pr.FEED  # tmp goes away; the asset takes its name from the file
     saved.parent.mkdir(exist_ok=True)
     saved.write_bytes(previous)
-    return ("the previous feed could NOT be put back, so launchers may have no feed now. It is saved; before anything "
-            f"else run: gh release upload {tag} \"{saved}\" -R {repo} --clobber")
+    return (f"{why}\nThe previous feed is saved. Look at {repo} {tag} first; only if it has no valid {pr.FEED}, run: "
+            f"gh release upload {tag} \"{saved}\" -R {repo} --clobber")
 
 
 def _merge_feed(cfg, man, man_bytes, version, dist, repo, tag, tmp, fetch, again, dry_run, gh, log, allow_older, opener,
@@ -647,7 +656,7 @@ def _merge_feed(cfg, man, man_bytes, version, dist, repo, tag, tmp, fetch, again
         except PublishFailed as e:
             failed = f"cannot read the uploaded shared feed back: {e}"
     if failed:
-        raise PublishFailed(f"{failed}\n{_restore_feed(repo, tag, tmp, dist, fetch, gh, current_bytes)}\nthen {again}")
+        raise PublishFailed(f"{failed}\n{_restore_feed(repo, tag, tmp, dist, fetch, gh, current_bytes, feed_bytes)}\nthen {again}")
     log(f"the shared feed {cfg['catalog']['feed_url']} recommends {rid}")
     return True
 
