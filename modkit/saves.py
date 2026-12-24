@@ -169,12 +169,11 @@ class BitReader:
         self.data, self.bit = data, pos * 8
 
     def read(self, n: int) -> int:
-        v = 0
-        for i in range(n):
-            byte = self.data[(self.bit + i) >> 3]
-            v |= ((byte >> ((self.bit + i) & 7)) & 1) << i
-        self.bit += n
-        return v
+        start, end = self.bit, self.bit + n
+        if (end + 7) >> 3 > len(self.data):
+            raise IndexError("read past the end of the data")
+        self.bit = end
+        return (int.from_bytes(self.data[start >> 3:(end + 7) >> 3], "little") >> (start & 7)) & ((1 << n) - 1)
 
 
 class BitWriter:
