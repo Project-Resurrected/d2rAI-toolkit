@@ -420,6 +420,22 @@ def summary(it: dict) -> dict:
                 children=[c["code"] for c in it["children"]])
 
 
+class Bits(unittest.TestCase):
+    def test_reads_every_width_at_every_offset_and_refuses_the_end(self):
+        data = random.Random(1).randbytes(24)
+        bits = "".join(f"{byte:08b}"[::-1] for byte in data)
+        for start in range(len(bits) + 1):
+            for width in (0, 1, 3, 8, 9, 32, 128):
+                r = saves.BitReader(data, 0)
+                r.bit = start
+                if start + width > len(bits):
+                    with self.assertRaises(IndexError):
+                        r.read(width)
+                    continue
+                self.assertEqual(r.read(width), int("0" + bits[start:start + width][::-1], 2))
+                self.assertEqual(r.bit, start + width)
+
+
 class Scratch(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
