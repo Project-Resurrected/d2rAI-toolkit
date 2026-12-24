@@ -28,7 +28,6 @@ import importlib.util
 import json
 import re
 import shutil
-import struct
 import subprocess
 import sys
 import tomllib
@@ -54,14 +53,10 @@ class ReleaseError(Exception):
 
 def pe_timestamp(exe: Path) -> int:
     """The PE header's TimeDateStamp of a Windows executable (identifies the game image, not its version label)."""
-    with open(exe, "rb") as f:
-        head = f.read(4096)
-    if head[:2] != b"MZ":
-        raise ReleaseError(f"{exe} is not a Windows executable")
-    pe = struct.unpack_from("<I", head, 0x3C)[0]
-    if head[pe:pe + 4] != b"PE\0\0":
-        raise ReleaseError(f"{exe} has no PE header")
-    return struct.unpack_from("<I", head, pe + 8)[0]
+    try:
+        return pr.pe_timestamp(exe)
+    except ValueError as e:
+        raise ReleaseError(str(e)) from None
 
 
 def check_game_image(cfg: dict, exe: Path) -> None:

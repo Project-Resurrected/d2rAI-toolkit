@@ -77,6 +77,7 @@ DEFAULTS = {
         "upcoming": [],               # other product IDs feed.json lists as upcoming
         "header_image": "",           # optional Patch Notes banner: an https URL on github.com or objects.githubusercontent.com
         "game_exe": "",               # the real D2R.exe the release was tested with (--game-exe beats it)
+        "gate_game_build": False,     # true: the launcher refuses Play on any other game build (needs a launcher that reads pe_timestamp)
         "feed_url": "",               # the shared catalog feed every product's releases update ("" = feed.json on this release)
         "feed_repo": "",              # with feed_url: the GitHub repository whose release holds the shared feed.json ...
         "feed_tag": "",               # ... and that release's tag
