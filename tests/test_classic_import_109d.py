@@ -152,8 +152,8 @@ class MapDatasetTests(unittest.TestCase):
 
     def test_aiparam1_is_a_whole_row_recode_and_the_rest_have_no_target(self):
         m = self.map["tables"]["monstats"]["columns"]
-        self.assertEqual(len(m["AIParam1"]["to"]), 16)
-        self.assertEqual(m["AIParam1"]["to"][-1], "*AIParam 1.09d")
+        self.assertEqual(len(m["AIParam1"]["to"]), 25)
+        self.assertEqual(m["AIParam1"]["to"][-1], "*AIParams 1.09d")
         for i in range(2, 6):
             self.assertEqual((m[f"AIParam{i}"]["kind"], m[f"AIParam{i}"]["to"]), ("recode", []))
 
@@ -224,10 +224,9 @@ class PairingTests(unittest.TestCase):
         tdr = [(0, 0, 0x78D20), (0, 0, 0x4A3680), (1, 0, 0x5B43A0), (1, 0, 0x5BA780)]
         out = AI.rows({"1": ("Skeleton", 5), "2": ("Zombie", 5), "3": ("Idle", 4)}, t109, tdr,
                       ["None", "Idle", "Skeleton", "Zombie"])
-        self.assertEqual(out[0], ["0", "0", "", "", "0", "", "", "", ""])
-        self.assertEqual(out[1], ["1", "5", "Skeleton", "2", "1", "0x93620", "1", "0x5b43a0", "1>1 2>3 3>2 4>4"])
-        self.assertEqual(out[2][8], "3>4")
-        self.assertEqual(out[3], ["3", "4", "Idle", "1", "1", "", "0", "0x4a3680", "unverified"])
+        self.assertEqual(out[0], ["0", "0", "", "", "0", "", "", ""])
+        self.assertEqual(out[1], ["1", "5", "Skeleton", "2", "1", "0x93620", "1", "0x5b43a0"])
+        self.assertEqual(out[3], ["3", "4", "Idle", "1", "1", "", "0", "0x4a3680"])
 
     def test_an_unknown_ai_or_a_baseid_past_the_table_fails(self):
         with self.assertRaises(G.GenError):
@@ -235,17 +234,10 @@ class PairingTests(unittest.TestCase):
         with self.assertRaises(G.GenError):
             AI.rows({"5": ("None", 1)}, [(0, 0, 0)] * 2, [(0, 0, 0)], ["None"])
 
-    def test_a_verified_ai_with_another_1_09d_think_fails(self):
-        with self.assertRaises(G.GenError):
-            AI.rows({"1": ("Skeleton", 1)}, [(0, 0, 0), (1, 0, 0x12345)], [(0, 0, 0)] * 3, ["None", "Idle", "Skeleton"])
-
     def test_the_expansion_separator_must_line_up(self):
         d2r = tab("monstats", "Id	AI", "a	Skeleton", "b	Skeleton", "Expansion	", "c	Zombie", "d	Idle", "e	Npc")
         with self.assertRaises(G.GenError):
             AI.pairing(tab("monstats", *self.T9), d2r)
-
-    def test_slots_text(self):
-        self.assertEqual([AI.slots_text(a) for a in ("", "BloodHawk", "Brute", "Idle")], ["", "none", "1>3 2>4", "unverified"])
 
 
 class MonsterAiDatasetTests(unittest.TestCase):
@@ -270,11 +262,6 @@ class MonsterAiDatasetTests(unittest.TestCase):
         by = {r["d2r_ai"]: r for r in self.rows if r["d2r_ai"]}
         self.assertEqual((by["Skeleton"]["think_109d_rva"], by["Skeleton"]["think_d2r_rva"]), ("0x93620", "0x5b43a0"))
         self.assertEqual((by["Brute"]["think_109d_rva"], by["Brute"]["think_d2r_rva"]), ("0x8e9c0", "0x5acc20"))
-        self.assertEqual(by["BloodHawk"]["param_slots"], "none")
-
-    def test_slot_maps_in_the_table_are_the_curated_ones(self):
-        for r in self.rows:
-            self.assertEqual(r["param_slots"], AI.slots_text(r["d2r_ai"]))
 
 
 # ---- rebuilding from the game files
@@ -353,20 +340,18 @@ class CarryCopiesTests(unittest.TestCase):
 class AiParamTests(unittest.TestCase):
     """BaseId -> AI and the per-AI AIParam slot maps, through the real column-map stage on a one-table map."""
 
-    ROWS = [  # base_id, d2r_ai, param_slots
-        {"base_id": "0", "d2r_ai": "", "param_slots": ""},
-        {"base_id": "1", "d2r_ai": "Skeleton", "param_slots": "1>1 2>3 3>2 4>4"},
-        {"base_id": "2", "d2r_ai": "Zombie", "param_slots": "3>4"},
-        {"base_id": "3", "d2r_ai": "Idle", "param_slots": "unverified"},
-        {"base_id": "4", "d2r_ai": "BloodHawk", "param_slots": "none"},
-        {"base_id": "5", "d2r_ai": "Skeleton", "param_slots": "1>1 2>3 3>2 4>4"},
-    ]
+    ROWS = [{"base_id": b, "d2r_ai": a} for b, a in
+            (("0", ""), ("1", "Skeleton"), ("2", "Zombie"), ("3", "Idle"), ("4", "Trap"), ("5", "Skeleton"))]
+    SLOTS = [{"ai": a, "slot": s, "value": v} for a, s, v in
+             (("Skeleton", "aip1", "P1"), ("Skeleton", "aip2", "P3"), ("Skeleton", "aip3", "P2"), ("Skeleton", "aip4", "100-P4"),
+              ("Zombie", "aip1", "P2+10*d"), ("Zombie", "aip2", "15*d"), ("Zombie", "aip6", "5"),
+              ("Trap", "aip1", "19"), ("Trap", "aip3", "keep"))]
     HEADER = "Class\tBaseId\tAIParam1\tAIParam2\tAIParam3\tAIParam4\tAIParam5"
 
     def setUp(self):
         full = C.load_map()["tables"]["monstats"]["columns"]
         self.map = {"tables": {"monstats": {"columns": {c: full[c] for c in self.HEADER.split("\t")}}}}
-        self.ai = C.AiTable(self.ROWS)
+        self.ai = C.AiTable(self.ROWS, self.SLOTS)
         self.recode, self.back_only = C.ai_hooks(self.ai, self.map)
 
     def forward(self, *rows: str) -> Table:
@@ -387,34 +372,42 @@ class AiParamTests(unittest.TestCase):
         return {c: v for c, v in zip(out.header, out.records()[n]) if v}
 
     def test_baseid_becomes_the_d2r_ai_and_1_13c_baseid_stays_blank(self):
-        out = self.forward("a\t1\t\t\t\t\t")
-        self.assertEqual(self.cells(out), {"NameStr": "a", "AI": "Skeleton", "*BaseId 1.09d": "1"})
+        out = self.forward("a\t3\t\t\t\t\t")
+        self.assertEqual(self.cells(out), {"NameStr": "a", "AI": "Idle", "*BaseId 1.09d": "3"})
         self.assertFalse(out.has_col("BaseId"))
 
-    def test_a_verified_ai_gets_its_slots_moved_on_all_difficulties(self):
-        c = self.cells(self.forward("a\t1\t50\t30\t20\t40\t"))
-        want = {"aip1": "50", "aip3": "30", "aip2": "20", "aip4": "40"}
-        self.assertEqual({k: v for k, v in c.items() if k.startswith("aip")},
-                         {f"{k}{d}": v for k, v in want.items() for d in ("", "(N)", "(H)")})
+    def aip(self, c: dict[str, str], n: int) -> list[str | None]:
+        return [c.get(f"aip{n}{d}") for d in C.DIFF]
 
-    def test_a_slot_with_no_d2r_home_goes_to_the_comment_column(self):
+    def test_a_mapped_ai_gets_its_slots_moved_on_all_difficulties(self):
         c = self.cells(self.forward("a\t1\t50\t30\t20\t40\t7"))
-        self.assertEqual(c["*AIParam 1.09d"], "P5=7")
-        self.assertNotIn("aip5", c)
-        c = self.cells(self.forward("a\t2\t1\t2\t3\t4\t5"))  # Zombie: only slot 3 is verified (-> aip4)
-        self.assertEqual((c["aip4"], c["*AIParam 1.09d"]), ("3", "P1=1 P2=2 P4=4 P5=5"))
-        self.assertNotIn("aip1", c)
+        self.assertEqual([self.aip(c, i) for i in (1, 2, 3, 4)], [["50"] * 3, ["20"] * 3, ["30"] * 3, ["60"] * 3])
+        self.assertEqual(self.aip(c, 5), ["7"] * 3)  # no line for the slot: the plain copy
+        self.assertEqual(c["*AIParams 1.09d"], "50,30,20,40,7")
 
-    def test_an_ai_that_reads_no_parameter_copies_none(self):
-        c = self.cells(self.forward("a\t4\t5\t6\t\t\t"))
-        self.assertEqual(c["*AIParam 1.09d"], "P1=5 P2=6")
-        self.assertFalse([k for k in c if k.startswith("aip")])
+    def test_a_slot_can_be_a_constant_or_a_difficulty_formula(self):
+        c = self.cells(self.forward("a\t2\t1\t60\t3\t\t"))
+        self.assertEqual([self.aip(c, i) for i in (1, 2, 6)], [["60", "70", "80"], ["0", "15", "30"], ["5"] * 3])
 
-    def test_an_unverified_ai_keeps_the_plain_copy(self):
+    def test_an_ai_the_map_does_not_name_keeps_the_plain_copy(self):
         c = self.cells(self.forward("a\t3\t10\t20\t\t\t50"))
         self.assertEqual({k: v for k, v in c.items() if k.startswith("aip")},
-                         {f"aip{i}{d}": v for i, v in ((1, "10"), (2, "20"), (5, "50")) for d in ("", "(N)", "(H)")})
-        self.assertNotIn("*AIParam 1.09d", c)
+                         {f"aip{i}{d}": v for i, v in ((1, "10"), (2, "20"), (5, "50")) for d in C.DIFF})
+        self.assertNotIn("*AIParams 1.09d", c)
+
+    def test_a_kept_slot_and_one_past_aip5_take_the_1_13c_cell(self):
+        out = self.forward("a\t4\t1\t2\t3\t4\t5", "b\t2\t1\t60\t3\t\t")
+        self.assertEqual(self.aip(self.cells(out), 3), [None] * 3)
+        aips = [s + d for s in C.SLOTS for d in C.DIFF]
+        C.keep_slots(out, tab("monstats", "\t".join(["Id", *aips]), *("\t".join([i, *(f"{i}{a}" for a in aips)]) for i in "ab")), self.ai)
+        a, b = self.cells(out), self.cells(out, 1)
+        self.assertEqual([a["aip1"], a["aip2"], a["aip3(H)"], a["aip6(N)"], a["aip8"]], ["19", "2", "aaip3(H)", "aaip6(N)", "aaip8"])
+        self.assertEqual([b["aip6"], b["aip7"]], ["5", "baip7"])  # a slot the map sets is not overwritten
+
+    def test_a_bad_slot_line_fails(self):
+        for bad in (("Skeleton", "aip9", "1"), ("Nobody", "aip1", "1"), ("Skeleton", "aip1", "P6"), ("Skeleton", "aip1", "x"), ("Skeleton", "aip1", "P2")):
+            with self.assertRaises(stage.MapError, msg=str(bad)):  # the last repeats Skeleton's aip1
+                C.AiTable(self.ROWS, self.SLOTS + [dict(zip(("ai", "slot", "value"), bad))])
 
     def test_blank_and_unused_baseids_give_no_ai(self):
         out = self.forward("a\t\t\t\t\t\t", "b\t0\t\t\t\t\t")
@@ -431,20 +424,16 @@ class AiParamTests(unittest.TestCase):
         back = self.back(self.forward(*rows))
         self.assertEqual(back, [r.split("\t")[1:] for r in rows])
 
-    def test_parse_slots_and_the_unverified_list(self):
-        self.assertEqual([C.parse_slots(x) for x in ("", "unverified", "none", "1>3 2>4")], [None, None, {}, {1: 3, 2: 4}])
-        for bad in ("1>2 3>2", "x"):
-            with self.assertRaises(stage.MapError):
-                C.parse_slots(bad)
+    def test_the_unverified_list(self):
         t9 = {"monstats": tab("monstats", self.HEADER, "a\t1\t1\t\t\t\t", "b\t3\t\t\t\t\t", "c\t3\t5\t\t\t\t", "d\t3\t6\t\t\t\t")}
-        self.assertEqual(C.unverified_ais(t9, self.ai), {"Idle": 2})  # Skeleton is verified; one Idle row has no parameter
+        self.assertEqual(C.unverified_ais(t9, self.ai), {"Idle": 2})  # the map names Skeleton; one Idle row has no parameter
 
     def test_the_committed_map_and_table_agree(self):
         ai = C.load_ai_table()
         rec, back = C.ai_hooks(ai, C.load_map())
         self.assertEqual(set(rec), {"monstats.BaseId", "monstats.AIParam1"})
         self.assertEqual(ai.ai("1"), "Skeleton")
-        self.assertEqual(ai.slot_map("Skeleton"), {1: 1, 2: 3, 3: 2, 4: 4})
+        self.assertEqual(ai.slot_map("Skeleton"), {"aip1": "P1", "aip2": "P3", "aip3": "P2", "aip4": "P4"})
         self.assertEqual(stage.hooks(C.load_map())[0] & {"monstats.BaseId", "monstats.AIParam1"},
                          {"monstats.BaseId", "monstats.AIParam1"})
 
@@ -539,29 +528,35 @@ class RoundTripTests(unittest.TestCase):
             self.assertEqual(ms.get(r, "*BaseId 1.09d"), ms9.get(r9, "BaseId"))
 
     def test_aiparams_follow_the_slot_maps(self):
-        ms, ms9 = self.out["monstats"], self.t9["monstats"]
+        ms, ms9, m13 = self.out["monstats"], self.t9["monstats"], self.t13["monstats"]
         seen = Counter()
-        for r, r9 in zip(ms.records(), ms9.records()):
+        for r, r9, r13 in zip(ms.records(), ms9.records(), m13.records()):
             ai = ms.get(r, "AI")
             p = [ms9.get(r9, f"AIParam{i}") for i in range(1, 6)]
+            slots = self.ai.slot_map(ai)
             if ai == "Skeleton":
-                got = [ms.get(r, c) for c in ("aip1", "aip3", "aip2", "aip4")]
-                self.assertEqual(got, p[:4])
-                seen[ai] += 1
-            elif ai == "Brute":
-                self.assertEqual([ms.get(r, "aip3"), ms.get(r, "aip4")], p[:2])
-                seen[ai] += 1
-            elif ai == "BloodHawk":
-                self.assertEqual([ms.get(r, f"aip{i}") for i in range(1, 6)], [""] * 5)
-                seen[ai] += 1
-            elif self.ai.slot_map(ai) is None:
+                self.assertEqual([ms.get(r, c) for c in ("aip1", "aip3", "aip2", "aip4")], p[:4])
+            elif ai == "DoomKnight":  # 1.09d's hard-coded 90, on every difficulty (D2R has it on Normal only)
+                self.assertEqual([ms.get(r, f"aip1{d}") for d in C.DIFF], ["90"] * 3)
+            elif ai == "Trap-Missile":  # keep
+                self.assertEqual([ms.get(r, f"aip3{d}") for d in C.DIFF], [m13.get(r13, f"aip3{d}") for d in C.DIFF])
+            elif slots is None:
                 self.assertEqual([ms.get(r, f"aip{i}") for i in range(1, 6)], p)  # the plain copy
-        self.assertEqual(set(seen), {"Skeleton", "Brute", "BloodHawk"})
+            seen[ai] += 1
+            if "aip6" not in (slots or {}):
+                self.assertEqual(ms.get(r, "aip6"), m13.get(r13, "aip6"))
+        self.assertLessEqual({"Skeleton", "DoomKnight", "Trap-Missile"}, set(seen))
 
-    def test_the_unverified_list_is_not_empty_and_names_no_verified_ai(self):
+    def test_skill_states_are_form_codes(self):
+        sk = self.out["skills"]
+        state = lambda name: [sk.get(sk.need(name, "skill"), f"State{i}") for i in (1, 2, 3)]  # noqa: E731
+        self.assertEqual([state(n) for n in ("Feral Rage", "Maul", "Hunger", "Attack")],
+                         [["wolf", "", ""], ["bear", "", ""], ["wolf", "bear", ""], ["", "wolf", "bear"]])
+
+    def test_the_unverified_list_is_not_empty_and_names_no_mapped_ai(self):
         un = C.unverified_ais(self.t9, self.ai)
         self.assertTrue(un)
-        self.assertTrue(set(un).isdisjoint(AI.AI_PARAM_SLOTS))
+        self.assertTrue(set(un).isdisjoint(self.ai.slots))
 
 
 if __name__ == "__main__":

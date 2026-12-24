@@ -180,7 +180,8 @@ Wall's `cltstfunc` 22) or drives from data a client effect 1.09d coded.
 
   For 83 of the 142 D2R AI rows that 1.09d monsters use, D2R's own `aip` values differ from 1.09d's `AIParam` values in
   the same slots (a table comparison, not a code read; it marks where slots may have moved). Each AI needs its slot map
-  read from both think functions. `aiparms.txt` is the same file in 1.09d and 1.13c and does not describe the code; it
+  read from both think functions: `shared/classic_import/data/109d-ai-slot-map.tsv` holds the ones read so far (48 AIs),
+  with the numbers 1.09d has in code where D2R reads a slot (`aip6`-`aip8` included). `aiparms.txt` is the same file in 1.09d and 1.13c and does not describe the code; it
   is not evidence.
 - **Pairs read:** Idle (same, 200 frames; 1.09d `0x0` / `0x8e250` / `0x9a0d0`, D2R `0x4a3680`), Skeleton (same logic,
   slots moved), Brute (same logic, slots moved), Bighead (same tree, D2R reads parameters where 1.09d hard-codes
