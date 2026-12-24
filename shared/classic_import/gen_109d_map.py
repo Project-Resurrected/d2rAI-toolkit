@@ -180,7 +180,8 @@ def build(EX: dict[str, dict[str, bytes]]) -> tuple[dict, str]:
     cur("skills", "monanim", ["monanim", "*monanim 1.09d"], "recode", "value_maps['skills.monanim']: 1.09d mode words -> monmode codes; a1/attack share A1, "
         "so the 1.09d word also goes to the comment column")
     for i in (1, 2, 3):
-        cur("skills", f"State{i}", f"State{i}", "recode", "1.09d states row number (0 = none) -> states name")
+        cur("skills", f"State{i}", f"State{i}", "recode",
+            "1.09d form code (0 = none, 1 = wolf, 2 = bear), not a states row number -> the form's states name")
     cur("skills", "skill", "skill", "recode", "row key: 1.13c's name of the same record (same Id). 1.10 renamed 311 inferno sentry -> "
         "mon inferno sentry and 312 death sentry -> mon death sentry, which differ from the assassin's Inferno/Death Sentry only "
         "in case; every reference to a skill (row number or name) takes the 1.13c name too")
@@ -222,12 +223,12 @@ def build(EX: dict[str, dict[str, bytes]]) -> tuple[dict, str]:
                  ("eOpenDoors", "opendoors"), ("eBoss", "boss")):
         cur("monstats", a, b, "rename", "")
     cur("monstats", "eMagicUsing", None, "drop", "no 1.13c column")
-    AIP = [f"aip{i}{d}" for i in range(1, 6) for d in ("", "(N)", "(H)")]
-    cur("monstats", "AIParam1", AIP + ["*AIParam 1.09d"], "recode",
-        "WHOLE ROW (reads AIParam1-5 and BaseId): 1.10 moved the AI parameter slots, so a plain copy is wrong (a Skeleton's attack chance is "
-        "AIParam2 in 1.09d and aip3 in D2R). For an AI with a verified slot map (data/109d-monster-ai.tsv, param_slots) each 1.09d slot goes to "
-        "its D2R slot, on all three difficulties; a slot with no D2R home goes to the comment column and the other D2R slots stay blank (D2R keeps "
-        "its own). An AI with no verified map keeps the plain copy (AIParamN -> aipN, aipN(N), aipN(H)) and is listed unverified in the table")
+    AIP = [f"aip{i}{d}" for i in range(1, 9) for d in ("", "(N)", "(H)")]
+    cur("monstats", "AIParam1", AIP + ["*AIParams 1.09d"], "recode",
+        "WHOLE ROW (reads AIParam1-5 and BaseId): 1.10 moved the AI parameter slots and made slots of numbers 1.09d has in code, so a plain copy "
+        "is wrong (a Skeleton's attack chance is AIParam2 in 1.09d and aip3 in D2R). By data/109d-ai-slot-map.tsv: an AI it names takes each slot it "
+        "lists from a 1.09d AIParam, a constant or a difficulty formula, or keeps 1.13c's cell, and AIParam1-5 go to the comment column. Any other "
+        "slot, and every AI it does not name, is the plain copy (AIParamN -> aipN, aipN(N), aipN(H)); aip6-aip8 then keep 1.13c's cell")
     for i in range(2, 6):
         cur("monstats", f"AIParam{i}", None, "recode", "no target of its own: read by the AIParam1 whole-row recode, put back from the aip cells and the comment column")
     cur("monstats", "Comment", None, "drop", "comment (5 duplicate columns)")

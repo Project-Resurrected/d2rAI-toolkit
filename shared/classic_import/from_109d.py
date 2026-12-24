@@ -12,12 +12,16 @@ The hooks (the project passes its own map or tables to override the defaults):
   * x16 SrcDam / SrcDamage (1.09d eighths -> 1.13c 128ths), `times16` and `by16`
   * a reference by row number -> the referenced row's name (`refs`, `Lookup`): skills, states, missiles, monsters, colors
   * `STATE_FOO` / `STATS_FOO` / `ESOUND_FOO` -> `foo` (`strip`)
+  * `skills.State1`-`State3` are form codes (0 none, 1 wolf, 2 bear), not states rows
   * the monster AI: 1.09d's `BaseId` is NOT a row; it is the index of the monster's record in D2Game's AI table. It becomes
     D2R's `AI` through data/109d-monster-ai.tsv (`AiTable`), the 1.09d value is kept in `*BaseId 1.09d`, and 1.13c's own
-    BaseId stays blank. 1.10 moved the AIParam slots, so `AIParam1` is a whole-row recode (`ai_hooks`): an AI with a
-    verified slot map (the table's param_slots) gets each 1.09d slot in its D2R slot on all three difficulties, a slot with
-    no D2R home goes to `*AIParam 1.09d` ("P5=3"); an AI without a verified map keeps the plain copy (AIParamN -> aipN) and is
-    listed by `unverified_ais`. AIParam2-5 are put back from the aip cells and the comment column.
+    BaseId stays blank. 1.10 moved the AIParam slots and made slots of numbers 1.09d has in code, so `AIParam1` is a
+    whole-row recode (`ai_hooks`) by data/109d-ai-slot-map.tsv: each line gives one D2R slot of an AI its value, an
+    expression in 1.09d's AIParams P1-P5 and the difficulty d (0 Normal, 1 Nightmare, 2 Hell), or `keep` (1.13c's cell). A
+    slot an AI has no line for is the plain copy AIParamN -> aipN; aip6-aip8, which 1.09d lacks, keep 1.13c's cell. The
+    1.09d values of an AI in the map go to `*AIParams 1.09d` for the way back. A line whose source starts with "needs engine
+    code in the mod" is right only with that code: a mod without it passes its own AiTable. `unverified_ais` lists the AIs
+    the map does not name.
   * `carry_copies`: a name 1.09d repeats in one header (armor mindam/maxdam, automap Type2, chartemplate SkillName) goes out
     as another copy of its target.
 """
@@ -25,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -38,8 +43,12 @@ from . import gen_109d_map as G
 DATA = Path(__file__).resolve().parent / "data"
 MAP_FILE = DATA / "109d-to-113c-column-map.json"
 AI_FILE = DATA / "109d-monster-ai.tsv"
+SLOT_FILE = DATA / "109d-ai-slot-map.tsv"
 BASE_COMMENT = "*BaseId 1.09d"
-PARAM_COMMENT = "*AIParam 1.09d"
+PARAM_COMMENT = "*AIParams 1.09d"
+SLOTS = [f"aip{i}" for i in range(1, 9)]
+DIFF = ("", "(N)", "(H)")
+SLOT_VALUE = re.compile(r"(\d+|P[1-5]|\d+\*d)([+-](\d+|P[1-5]|\d+\*d))*")
 
 
 def load_map(path: Path | None = None) -> dict:
@@ -47,38 +56,24 @@ def load_map(path: Path | None = None) -> dict:
     return json.loads((path or MAP_FILE).read_text(encoding="utf-8"))
 
 
-def parse_slots(text: str) -> dict[int, int] | None:
-    """A param_slots cell: "1>1 2>3" -> {1: 1, 2: 3}; "none" -> {} (verified: 1.09d reads none); "" or "unverified" -> None."""
-    if text in ("", "unverified"):
-        return None
-    if text == "none":
-        return {}
-    try:
-        slots = {int(a): int(b) for a, b in (x.split(">") for x in text.split())}
-    except ValueError:
-        raise stage.MapError(f"param_slots {text!r} is not 'N>M ...', 'none' or 'unverified'") from None
-    if len(set(slots.values())) != len(slots):
-        raise stage.MapError(f"param_slots {text!r} sends two slots to one")
-    return slots
+def tsv_rows(text: str) -> list[dict[str, str]]:
+    lines = text.replace("\r\n", "\n").split("\n")
+    return [dict(zip(lines[0].split("\t"), l.split("\t"))) for l in lines[1:] if l]
 
 
 class AiTable:
-    """data/109d-monster-ai.tsv: a 1.09d BaseId -> D2R AI, and each AI's AIParam slot map (None = unverified)."""
+    """A 1.09d BaseId -> D2R AI (data/109d-monster-ai.tsv), and each AI's slot map (data/109d-ai-slot-map.tsv)."""
 
-    def __init__(self, rows: list[dict[str, str]]):
+    def __init__(self, rows: list[dict[str, str]], slots: list[dict[str, str]] = ()):
         self.of_base = {r["base_id"]: r["d2r_ai"] for r in rows}
-        self.slots: dict[str, dict[int, int] | None] = {}
-        for r in rows:
-            if r["d2r_ai"]:
-                got = parse_slots(r["param_slots"])
-                if self.slots.setdefault(r["d2r_ai"], got) != got:
-                    raise stage.MapError(f"AI {r['d2r_ai']}: two rows give it different slot maps")
-
-    @classmethod
-    def parse(cls, text: str) -> "AiTable":
-        lines = text.replace("\r\n", "\n").split("\n")
-        header = lines[0].split("\t")
-        return cls([dict(zip(header, l.split("\t"))) for l in lines[1:] if l])
+        self.slots: dict[str, dict[str, str]] = {}
+        ais = set(self.of_base.values())
+        for r in slots:
+            ai, slot, value = r["ai"], r["slot"], r["value"]
+            if not ai or ai not in ais or slot not in SLOTS or slot in self.slots.get(ai, {}) \
+                    or not (value == "keep" or SLOT_VALUE.fullmatch(value)):
+                raise stage.MapError(f"AI slot map: unknown AI, bad or repeated line {ai} {slot} {value!r}")
+            self.slots.setdefault(ai, {})[slot] = value
 
     def ai(self, base_id: str) -> str:
         """D2R's AI for a 1.09d BaseId ("" for a blank BaseId or the unused record 0)."""
@@ -88,57 +83,63 @@ class AiTable:
             raise stage.MapError(f"BaseId {base_id!r} is not a record of 1.09d's AI table")
         return self.of_base[base_id]
 
-    def slot_map(self, ai: str) -> dict[int, int] | None:
+    def slot_map(self, ai: str) -> dict[str, str] | None:
         return self.slots.get(ai)
 
 
-def load_ai_table(path: Path | None = None) -> AiTable:
-    """The committed BaseId -> D2R AI pairing."""
-    return AiTable.parse((path or AI_FILE).read_text(encoding="utf-8"))
+def load_ai_table(path: Path | None = None, slots: Path | None = None) -> AiTable:
+    """The committed BaseId -> D2R AI pairing and AI slot map."""
+    return AiTable(tsv_rows((path or AI_FILE).read_text(encoding="utf-8")),
+                   tsv_rows((slots or SLOT_FILE).read_text(encoding="utf-8")))
+
+
+def slot_value(value: str, p: list[str], d: int) -> str:
+    """A slot map value (SLOT_VALUE) for 1.09d's AIParam1-5 on difficulty d."""
+    total = 0
+    for sign, term in re.findall(r"([+-]?)(\d+\*d|P\d|\d+)", value):
+        n = int(p[int(term[1]) - 1] or 0) if term[0] == "P" else int(term[:-2]) * d if term.endswith("*d") else int(term)
+        total += -n if sign == "-" else n
+    return str(total)
 
 
 def ai_hooks(ai: AiTable, column_map: dict) -> tuple[dict[str, tuple[Callable, Callable]], dict[str, Callable]]:
     """(recode, back_only) for monstats.BaseId and AIParam1-5. recode[k] = (fwd(value, row), inv(converted row, n))."""
     to = column_map["tables"]["monstats"]["columns"]["AIParam1"]["to"]
-    if len(to) != 16 or to[-1] != PARAM_COMMENT:
-        raise stage.MapError("the map's monstats.AIParam1 is not 15 aip cells and the comment column")
-
-    def base_fwd(v: str, row: dict) -> list[str]:
-        return [ai.ai(v), v]
+    if to != [s + d for s in SLOTS for d in DIFF] + [PARAM_COMMENT]:
+        raise stage.MapError("the map's monstats.AIParam1 is not the aip1-aip8 cells and the comment column")
 
     def param_fwd(v: str, row: dict) -> list[str]:
-        slots = ai.slot_map(ai.ai(row["BaseId"]))
-        cells, extra = dict.fromkeys(to, ""), []
-        for i in range(1, 6):
-            p = row[f"AIParam{i}"]
-            if p == "":
-                continue
-            dest = i if slots is None else slots.get(i)
-            if dest is None:
-                extra.append(f"P{i}={p}")
-                continue
-            for d in ("", "(N)", "(H)"):
-                cells[f"aip{dest}{d}"] = p
-        cells[PARAM_COMMENT] = " ".join(extra)
-        return [cells[t] for t in to]
+        slots, p = ai.slot_map(ai.ai(row["BaseId"])), [row[f"AIParam{i}"] for i in range(1, 6)]
+        out = []
+        for i, s in enumerate(SLOTS):
+            value = (slots or {}).get(s)
+            for d in range(3):  # a kept slot, and one past aip5 the map does not set, is blank here: keep_slots fills it
+                out.append((p[i] if i < 5 else "") if value is None else "" if value == "keep" else slot_value(value, p, d))
+        return out + [",".join(p) if slots else ""]
 
-    def param_inv(c: dict, n: int, i: int) -> str:
-        slots = ai.slot_map(ai.ai(c[BASE_COMMENT]))
-        if slots is None:
-            return c[f"aip{i}"]
-        if i in slots:
-            return c[f"aip{slots[i]}"]
-        return dict(x.split("=") for x in c[PARAM_COMMENT].split()).get(f"P{i}", "")
+    def param_inv(c: dict, i: int) -> str:
+        return c[PARAM_COMMENT].split(",")[i - 1] if c[PARAM_COMMENT] else c[f"aip{i}"]
 
-    recode = {"monstats.BaseId": (base_fwd, lambda c, n: c[BASE_COMMENT]),
-              "monstats.AIParam1": (param_fwd, lambda c, n: param_inv(c, n, 1))}
-    back_only = {f"monstats.AIParam{i}": (lambda c, n, i=i: param_inv(c, n, i)) for i in range(2, 6)}
+    recode = {"monstats.BaseId": (lambda v, row: [ai.ai(v), v], lambda c, n: c[BASE_COMMENT]),
+              "monstats.AIParam1": (param_fwd, lambda c, n: param_inv(c, 1))}
+    back_only = {f"monstats.AIParam{i}": (lambda c, n, i=i: param_inv(c, i)) for i in range(2, 6)}
     return recode, back_only
 
 
+def keep_slots(ms: Table, m13: Table, ai: AiTable) -> None:
+    """A "keep" slot of the AI slot map, and a slot past aip5 the map does not set (1.09d has no AIParam for it), takes the
+    cell of the 1.13c record at the same position (monstats rows pair by position): a blank would overwrite it."""
+    for r, r13 in zip(ms.records(), m13.records()):
+        slots = ai.slot_map(r[ms.col("AI")]) or {}
+        for s in SLOTS:
+            if slots.get(s) == "keep" or (s in SLOTS[5:] and s not in slots):
+                for d in DIFF:
+                    r[ms.col(s + d)] = r13[m13.col(s + d)]
+
+
 def unverified_ais(t9: dict[str, Table], ai: AiTable) -> dict[str, int]:
-    """The D2R AIs of 1.09d's monsters whose AIParam slots are not verified on both builds, each with the number of
-    monstats rows that have an AIParam value (those rows got the plain copy)."""
+    """The D2R AIs of 1.09d's monsters the AI slot map does not name, each with the number of monstats rows that have an
+    AIParam value (those rows got the plain copy)."""
     t = t9["monstats"]
     cols = [t.col(f"AIParam{i}") for i in range(1, 6)]
     n: Counter = Counter()
@@ -234,14 +235,13 @@ class Hooks:
         skill_rename = Lookup("skills name", dict(zip(names(sk9, "skill"), skill_names)))
         self.skill_names = skill_names
         state_fwd, state_inv = strip("STATE_")
-        states = [state_fwd(v) for v in names(t9["states"], "state")]
         stat_fwd, stat_inv = strip("STATS_")
         isc = t9["itemstatcost"]
         stats = {r[isc.col("ID")]: stat_fwd(r[0]) for r in isc.records()}
         colors = names(t13["colors"], "Code")
         L = {
             "skill": refs("skills row", skill_names, "0"),
-            "state": refs("states row", states, "0"),
+            "form": Lookup("skills form code", {"0": "", "1": "wolf", "2": "bear"}),
             "missile": refs("missiles row", missile_by_record, "65535"),
             "monster": refs("monstats row", ids, None),
             "critter": refs("monstats row", ids, "0"),
@@ -321,7 +321,7 @@ class Hooks:
         R["skills.reqskill1"] = (lambda v, row: skill_rename.fwd(v) if v else "",
                                  lambda c, n: skill_rename.inv(c["reqskill1"]) if c["reqskill1"] else "")
         for i in (1, 2, 3):
-            lk(f"skills.State{i}", L["state"])
+            lk(f"skills.State{i}", L["form"])
         R["skills.SrcDam"] = (lambda v, row: times16(v), lambda c, n: by16(c["SrcDam"]))
         snd_fwd, snd_inv = strip("ESOUND_")
         R["sounds.Handle"] = (lambda v, row: snd_fwd(v), lambda c, n: snd_inv(c["Sound"]))
@@ -492,6 +492,7 @@ def forward(t9: dict[str, Table], t13: dict[str, Table], column_map: dict | None
     rec = {k: f for k, (f, _) in h.recode.items()}
     out = stage.apply(column_map, t9, recode=rec, moved=h.moved, restructure=h.restructure)
     carry_copies(t9, out, column_map)
+    keep_slots(out["monstats"], t13["monstats"], ai)
     return out
 
 
@@ -573,7 +574,7 @@ def main(argv: list[str] | None = None) -> int:
             written += 1
     print(f"{written} tables -> {args.out}")
     un = unverified_ais(t9, ai)
-    print(f"AIParam slots unverified (plain copy) for {len(un)} AIs: " + ", ".join(f"{a} ({n})" for a, n in un.items()))
+    print(f"No AI slot map (plain copy) for {len(un)} AIs: " + ", ".join(f"{a} ({n})" for a, n in un.items()))
     return 0
 
 

@@ -1,0 +1,154 @@
+ai	slot	value	source
+Skeleton	aip1	P1	monster-ai-functions.tsv row 2 params: P1 -> aip1
+Skeleton	aip2	P3	P3 -> aip2
+Skeleton	aip3	P2	P2 -> aip3 (attack chance)
+Skeleton	aip4	P4	P4 -> aip4
+Zombie	aip1	P2+10*d	P2 -> aip1 (approach %) plus 10 x difficulty; 1.09d approaches when rand(100) < P2+10*d (D2R: rand < aip1). DrownedCarcass (class 8) always approaches in 1.09d, which no slot can say
+Zombie	aip2	P1+5*d	P1 -> aip2 (range); 1.09d adds 5*difficulty to the range
+Zombie	aip4	P3	P3 -> aip4
+Bighead	aip1	P1	P1 -> aip1
+Bighead	aip2	40	1.09d idles 60% and circles 40% on every difficulty; D2R circles when rand < aip2
+Bighead	aip3	0	D2R only: its ranged-attack shortcut in the not-near branch (rand < aip3), none in 1.09d
+Bighead	aip4	60	hurt-branch 60% ranged->aip4
+BloodHawk	aip1	30	1.09d charges when rand(100) >= 70 (30%) on every difficulty; D2R charges when rand < aip1
+BloodHawk	aip3	0	D2R only: its near-branch immediate attack (rand < aip3), none in 1.09d
+BloodHawk	aip2	89	1.09d wanders (vel 0) when rand(100) <= 10 (11%), else vel -50 (89%); D2R takes the vel -50 branch when rand < aip2
+BloodHawk	aip4	50	vel 50 vs aip4
+BloodHawk	aip5	100	vel 100 vs aip5
+Fallen	aip1	P1	P1 -> aip1
+Fallen	aip2	P3	P3 -> aip2
+Fallen	aip3	P4	P4 -> aip3
+Fallen	aip4	P2	P2 -> aip4
+Brute	aip3	P1	P1 -> aip3 (attack chance; P3, 0 for every Brute, shares aip3 in D2R and is dropped)
+Brute	aip4	100-P2	P2 -> aip4 sense inverted (1.09d rand<P2 -> mode 5, D2R rand<aip4 -> mode 4)
+SandRaider	aip1	P1	P1 -> aip1
+SandRaider	aip2	P2	P2 -> aip2+aip4 (1.09d reuses P2 for circle and approach)
+SandRaider	aip3	P3	P3 -> aip3
+SandRaider	aip4	P2	P2 -> aip2+aip4
+SandRaider	aip5	P5	P5 -> aip5
+SandRaider	aip8	P4	needs engine code in the mod: P4 (idle frames); D2R never reads aip8 here (its idle comes from the overlay's own byte, or 15), so the mod's code must
+Wraith	aip1	P1	P1 -> aip1
+Wraith	aip2	P3	P3 -> aip2
+Wraith	aip3	P2	P2 -> aip3
+CorruptRogue	aip1	P1	P1 -> aip1
+CorruptRogue	aip2	P3	P3 -> aip2
+CorruptRogue	aip3	P2	P2 -> aip3
+CorruptRogue	aip4	100	run vel 100->aip4
+CorruptRogue	aip5	15*d	run chance difficulty*15% -> aip5 (0 Normal, 15 Nightmare, 30 Hell)
+Baboon	aip1	33	hp<33 -> aip1
+Baboon	aip2	P3	P3 -> aip2
+Baboon	aip3	P1	P1 -> aip3
+Baboon	aip4	P2	P2 -> aip4
+Goatman	aip1	75	target value aip1=75 for all Goatmen
+Goatman	aip2	10	aip2=10 (1.09d idle 10; D2R matches on Normal only)
+Goatman	aip3	80	aip3=80 (1.09d byte-rand <0xcd; D2R matches on Normal only)
+FallenShaman	aip1	P1	P1 -> aip1
+FallenShaman	aip2	P2	P2 -> aip2
+FallenShaman	aip3	P3	P3 -> aip3
+FallenShaman	aip4	24	corpse range 24->aip4
+FallenShaman	aip5	15	fire range 15->aip5
+Swarm	aip1	60	1.09d hard-codes 60% vs aip1 (D2R equals it on Normal only)
+Swarm	aip2	20	idle 20 vs aip2
+Swarm	aip3	50	50% vs aip3
+Scarab	aip5	20	event entry rand<20 vs aip5
+Mummy	aip3	100	D2R gates the near attack with rand < aip3, 1.09d has no such gate
+Mummy	aip4	P3	1.09d rand < P3 -> mode 4 else 5, D2R rand < aip4 -> mode 4 else 5
+Mummy	aip5	10	idle after wander fixed 10 vs aip5 (const)
+Vulture	aip2	8	idle 8 vs aip2
+Vulture	aip4	30	1.09d 70% chase else strafe, D2R rand<aip4 strafe else chase
+Arach	aip2	P3	the near circle-walk roll; 1.09d reads P3 there (0x913c2) and never P2, D2R reads aip2 (0x5b4c1f)
+Arach	aip4	8	D2R tests the distance gate aip4 <= dist, 1.09d 7 < dist; its HP threshold (P4 = 75 in 1.09d) is hard-coded in D2R as < 76
+ThornHulk	aip6	5	needs engine code in the mod: 1.09d idles one frame, then casts 5 times; right only if D2R's first cast (0x5b59d8) is turned into that idle
+ClawViper	aip1	P4	P4 -> aip1 (charge chance)
+ClawViper	aip2	P3	needs engine code in the mod: P3 -> aip2 (approach chance); read by 1.09d's far branch, which D2R lacks
+ClawViper	aip3	P1	P1 -> aip3 (near attack chance)
+ClawViper	aip4	P2	P2 -> aip4 (near mode 4 vs 5)
+GreaterMummy	aip5	25	D2R reads the corpse/wounded-ally search radius from aip5 (Radament +10); 1.09d is 25 (0x19), Radament 35
+PinHead	aip1	P1+10*d	1.09d idles when rand(100) >= P1+10*difficulty (D2R: rand >= aip1)
+Andariel	aip1	30	1.09d hard-codes 30/10/30/50, D2R uses aip1-4
+Andariel	aip2	10	1.09d hard-codes 30/10/30/50, D2R uses aip1-4
+Andariel	aip3	30	1.09d hard-codes 30/10/30/50, D2R uses aip1-4
+Andariel	aip4	50	1.09d hard-codes 30/10/30/50, D2R uses aip1-4
+Duriel	aip2	34	1.09d single roll, <33 melee, else one spell; D2R chain sk3(aip2), sk2(aip3), melee by aip4 gives the same odds with 34/50/50
+Duriel	aip3	50	1.09d: one roll, < 33 melee, else one spell; D2R's chain sk3 (aip2), sk2 (aip3), melee (aip4) gives the same odds with 34/50/50
+Duriel	aip4	50	1.09d: one roll, < 33 melee, else one spell; D2R's chain sk3 (aip2), sk2 (aip3), melee (aip4) gives the same odds with 34/50/50
+Duriel	aip5	60	1.09d: one roll, < 33 melee, else one spell; D2R's chain sk3 (aip2), sk2 (aip3), melee (aip4) gives the same odds with 34/50/50
+Sarcophagus	aip1	124	interval 0x7c hard-coded vs interval aip1
+Sarcophagus	aip3	16	count>0x10 vs count>aip3
+Tentacle	aip6	12	1.09d dist<12 vs D2R dist<P6
+VileDog	aip1	80	attacks at 80% (vs P1) (D2R equals it on Normal only)
+VileDog	aip2	10	idle 10 (P2)
+VileDog	aip3	80	approaches at 80% (205/256 vs P3)
+FingerMage	aip6	5	counter cap 5 vs P6
+DoomKnight	aip1	90	attacks at rand<90 (P1) (D2R equals it on Normal only)
+DoomKnight	aip2	10	idle 10 (P2)
+DoomKnight	aip3	80	approaches at rand<80 (P3)
+DoomKnight	aip4	10	idle 10 (P4)
+QuillMother	aip4	P3	D2R flag==0 idle uses P4 vs P3
+Trap-RightArrow	aip1	6	window 6..14 vs P1..P2 (as LeftArrow)
+Trap-RightArrow	aip2	14	window 6..14 vs P1..P2 (as LeftArrow)
+Trap-RightArrow	aip3	30	gate 30 frames (1.09d const)
+Trap-RightArrow	aip4	200	needs engine code in the mod: special cast lockout of 200 frames; right only if D2R's gate reads the trap's last-cast time (+0x44)
+Trap-LeftArrow	aip1	6	window 6..14 vs P1..P2
+Trap-LeftArrow	aip2	14	window 6..14 vs P1..P2
+Trap-LeftArrow	aip3	30	gate 30 frames (1.09d const)
+Trap-LeftArrow	aip4	200	needs engine code in the mod: special cast lockout of 200 frames; right only if D2R's gate reads the trap's last-cast time (+0x44)
+Trap-Poison	aip1	19	dies at dist>19 (1.09d const)
+Trap-Poison	aip2	1	one cast (1.09d const)
+Trap-Poison	aip3	keep	idle between casts never runs with one cast
+InvisoSpawner	aip1	4	consts 4->P1
+InvisoSpawner	aip2	5	consts 5->P2
+InvisoSpawner	aip3	0	needs engine code in the mod: 1.09d never re-arms the timer (const 0x7c); 0 is right only if the init sets the 125-frame wait
+Trap-Missile	aip1	19	dies at dist>19 (P1); 1.09d consts 19 and 1
+Trap-Missile	aip2	1	D2R fires P2 shots, 1.09d one (const 1)
+Trap-Missile	aip3	keep	D2R idles P3 between shots; with one shot it never runs
+Trap-Nova	aip1	19	range aip1; 1.09d kills the trap at dist>19
+Trap-Nova	aip2	1	D2R fires up to aip2 casts, 1.09d casts exactly once
+Trap-Nova	aip3	keep	D2R idles aip3 between casts; with one cast it never runs
+Trap-Melee	aip1	70	target value aip1=70
+Trap-Melee	aip2	20	target value aip2=20 (1.09d idles 20)
+DesertTurret	aip1	0	no burst interval (1.09d aims every think). 1.09d's FireTower records share this D2R AI but use its idle think (0x9a0d0), so these lines do not describe them
+DesertTurret	aip2	32767	burst limit never reached
+DesertTurret	aip3	0	no depleted delay
+DesertTurret	aip4	32767	no range gate (1.09d none)
+DesertTurret	aip5	16	aim offset 16 subtiles (1.09d const)
+DesertTurret	aip6	P5	needs engine code in the mod: 1.09d waits P5 frames; D2R has no slot for it, so the mod's code must read aip6
+FetishBlowgun	aip1	20	dist 20 fixed vs aip1
+ReanimatedHorde	aip3	10	1.09d casts when 2<dist<10, D2R when 5<dist<aip3
+ReanimatedHorde	aip1	P2	the melee attack roll is P2 in 1.09d (rand < P2, else idle P2); D2R rolls aip1
+ReanimatedHorde	aip5	P4	1.09d approaches when rand < P4 outside the charge window; D2R rolls aip5
+ReanimatedHorde	aip6	100	1.09d always steps (mode 4) after a missed approach roll; D2R steps when rand < aip6
+SiegeBeast	aip1	25	the search radius of the stomp-partner callback is the constant 25 (0xa0ae0); D2R reads aip1
+SiegeBeast	aip3	0	D2R rolls the stomp in melee range before the attack roll (rand < aip3, no range check); 1.09d does not, so it is off
+SiegeBeast	aip5	P3	the stomp roll outside melee is P3; D2R rolls aip5
+SiegeBeast	aip6	P2	the speed roll (sight) is P2; D2R rolls aip6
+SiegeBeast	aip7	100	1.09d sets speed 100; D2R sets aip7
+BloodLord	aip4	P3	idle after a missed P1 roll uses P3 in 1.09d and aip4 in D2R
+FetishBlowgun	aip2	30	1.09d sidestep roll is the constant 30, D2R data has 0
+ZakarumZealot	aip4	P4+10*d	1.09d charge roll is rand < P4 + 10*difficulty
+TentacleHead	aip6	12	1.09d recast distance is the constant 12, D2R data has 14 on Nightmare and Hell
+VileMother	aip1	16	1.09d 0x9d030 constant; D2R data has 0 (summon cap 16)
+VileMother	aip2	5	1.09d nearby cap 5 (D2R data 0)
+VileMother	aip3	35	1.09d summon roll 35 (D2R data 0)
+VileMother	aip4	80	1.09d melee roll 80 in contact (D2R data 0)
+VileMother	aip5	70	1.09d approach roll 70 (D2R data 0)
+VileMother	aip6	100	strike on the other 30% as 1.09d (D2R idled 15 on a miss; data 30)
+VileMother	aip7	10	1.09d idle 10 in contact (D2R data 10/8/7)
+AbyssKnight	aip1	40	1.09d casts Bone Armor under 40% life (D2R data 0)
+AbyssKnight	aip2	80	1.09d casts Bone Armor when rand(100) < 80
+AbyssKnight	aip3	90	1.09d attacks in melee contact on rand(100) < 90 (mode 4)
+AbyssKnight	aip4	10	1.09d idles 10 in contact otherwise
+AbyssKnight	aip5	6	1.09d sets its cast state when dist < 6
+AbyssKnight	aip6	1	one think of cooldown, the cast-then-move alternation (all difficulties)
+AbyssKnight	aip7	70	1.09d approaches on rand(100) < 70, else strikes (all difficulties)
+AbyssKnight	aip8	32767	no distance gate: D2R idles 15 at dist >= aip8, 1.09d never does
+Mosquito	aip5	5	1.09d 0x9c3f0 constant: it wanders for 6 thinks after a hit (count > 5); D2R data has 5 too
+GargoyleTrap	aip4	P3	1.09d 0x972a0 idles P3 between tries too; D2R reads aip4 there and aip3 only after a shot
+OblivionKnight	aip1	6	1.09d 0x8e610 near when dist < 6
+OblivionKnight	aip2	25	1.09d 0x8e610 casts and curses only when dist < 25
+OblivionKnight	aip3	500	1.09d 0x8e610 frames between curses
+OblivionKnight	aip4	50	1.09d 0x8e610 curses when rand(100) < 50
+OblivionKnight	aip5	80	1.09d 0x8e610 casts when rand(100) < 80
+OblivionKnight	aip6	30	1.09d 0x8e610 of those casts, Bone Spirit on 30%, else the skull
+OblivionKnight	aip7	30	1.09d 0x8e610 approaches when rand(100) < 30
+OblivionKnight	aip8	9	1.09d 0x8e610 approaches only when dist > 9
