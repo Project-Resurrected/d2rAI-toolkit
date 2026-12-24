@@ -70,7 +70,7 @@ class AiTable:
         ais = set(self.of_base.values())
         for r in slots:
             ai, slot, value = r["ai"], r["slot"], r["value"]
-            if ai not in ais or slot not in SLOTS or slot in self.slots.get(ai, {}) \
+            if not ai or ai not in ais or slot not in SLOTS or slot in self.slots.get(ai, {}) \
                     or not (value == "keep" or SLOT_VALUE.fullmatch(value)):
                 raise stage.MapError(f"AI slot map: unknown AI, bad or repeated line {ai} {slot} {value!r}")
             self.slots.setdefault(ai, {})[slot] = value

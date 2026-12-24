@@ -26,7 +26,7 @@ SandRaider	aip2	P2	P2 -> aip2+aip4 (1.09d reuses P2 for circle and approach)
 SandRaider	aip3	P3	P3 -> aip3
 SandRaider	aip4	P2	P2 -> aip2+aip4
 SandRaider	aip5	P5	P5 -> aip5
-SandRaider	aip8	P4	P4 (idle frames) -> aip8
+SandRaider	aip8	P4	needs engine code in the mod: P4 (idle frames); D2R never reads aip8 here (its idle comes from the overlay's own byte, or 15), so the mod's code must
 Wraith	aip1	P1	P1 -> aip1
 Wraith	aip2	P3	P3 -> aip2
 Wraith	aip3	P2	P2 -> aip3
@@ -107,7 +107,7 @@ Trap-Nova	aip2	1	D2R fires up to aip2 casts, 1.09d casts exactly once
 Trap-Nova	aip3	keep	D2R idles aip3 between casts; with one cast it never runs
 Trap-Melee	aip1	70	target value aip1=70
 Trap-Melee	aip2	20	target value aip2=20 (1.09d idles 20)
-DesertTurret	aip1	0	no burst interval (1.09d aims every think)
+DesertTurret	aip1	0	no burst interval (1.09d aims every think). 1.09d's FireTower records share this D2R AI but use its idle think (0x9a0d0), so these lines do not describe them
 DesertTurret	aip2	32767	burst limit never reached
 DesertTurret	aip3	0	no depleted delay
 DesertTurret	aip4	32767	no range gate (1.09d none)

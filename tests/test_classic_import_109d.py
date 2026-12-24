@@ -405,7 +405,7 @@ class AiParamTests(unittest.TestCase):
         self.assertEqual([b["aip6"], b["aip7"]], ["5", "baip7"])  # a slot the map sets is not overwritten
 
     def test_a_bad_slot_line_fails(self):
-        for bad in (("Skeleton", "aip9", "1"), ("Nobody", "aip1", "1"), ("Skeleton", "aip1", "P6"), ("Skeleton", "aip1", "x"), ("Skeleton", "aip1", "P2")):
+        for bad in (("Skeleton", "aip9", "1"), ("Nobody", "aip1", "1"), ("", "aip1", "1"), ("Skeleton", "aip1", "P6"), ("Skeleton", "aip1", "x"), ("Skeleton", "aip1", "P2")):
             with self.assertRaises(stage.MapError, msg=str(bad)):  # the last repeats Skeleton's aip1
                 C.AiTable(self.ROWS, self.SLOTS + [dict(zip(("ai", "slot", "value"), bad))])
 
