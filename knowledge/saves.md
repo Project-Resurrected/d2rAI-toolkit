@@ -151,6 +151,7 @@ kept it through Save and Exit and a reload (#435). LSB-first, as above; differen
 | quality fields | | magic: prefix 16 + suffix 16, ids count every magicprefix/magicsuffix row, the `Expansion` row too. Set/unique: 16 (zero-based record). Rare/crafted: name 16 + name 16, then **8** affix slots (flag + 16) |
 | runeword | 16 | the game writes `0x5000 \| (runes.txt record + 27)`; `0x2000 \| ...` also loaded |
 | tome | 5 | before the GUID, for `tbk`/`ibk` |
+| personalized name | 8 per byte | when flag `0x1000000` is set: 1-60 bytes and a closing zero, right before the GUID (after the tome field, which the game writes before the runeword). Static reading of build 93847 (`0x6ab3782c`): writer `0x37e795`, reader `0x379d68` (7 bits only for old save versions), 61-byte buffer in the name setter `0x36dfa0`. UTF-8 is assumed. No game-written personalized item has been checked |
 | GUID | 1 + 128 | |
 | defense, durability | `Save Bits` of armorclass, maxdurability, durability | current durability only when the maximum is not 0 |
 | quantity flag | 1 | 1 on every stackable item seen. The item decoder of build 93847 (`0x378860`) reads defense at `0x379eb0`, durability at `0x379fb3` and `0x37a063`, then this flag at `0x37a695`. `save_items` once wrote it before the defense: the game reads such an item's defense and durability doubled |
@@ -204,7 +205,7 @@ hirable mercenaries.
 | Class skill bytes ("if") | Yes |
 | Gold | Likely (not tested) |
 | Progression, waypoints, quests | Yes, with `modkit.save_items` `"progress"` ([layout above](#quests-and-waypoints-woo-ws)) |
-| **Items under the extended format** | **Version 6 only:** with `modkit.save_items` ([layout above](#extended-items-version-6-d2rloader-140)), or by the verified procedure in [save-editing.md](save-editing.md) (game-written template, byte-exact round trip first, one loader version and schema). Personalized items and custom pages are unverified; rare, crafted and set items decode and re-encode byte for byte but have not been written and loaded in game. Hand-built items without that procedure made characters vanish even with correct checksums and hashes |
+| **Items under the extended format** | **Version 6 only:** with `modkit.save_items` ([layout above](#extended-items-version-6-d2rloader-140)), or by the verified procedure in [save-editing.md](save-editing.md) (game-written template, byte-exact round trip first, one loader version and schema). Personalized items decode and re-encode from static analysis only, not checked against a game-written one; custom pages are unverified; rare, crafted and set items decode and re-encode byte for byte but have not been written and loaded in game. Hand-built items without that procedure made characters vanish even with correct checksums and hashes |
 | Item widths after changing itemstatcost `Save Bits`/`CSvBits` | Existing saves break: decide widths before release |
 | Quest words, for test characters | Yes, closed save. Reset the quests a test needs: D2R runs a quest's kill handler only while the quest is open in that difficulty, so a test that passed once fails on the same character later |
 
