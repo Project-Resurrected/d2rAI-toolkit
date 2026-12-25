@@ -62,69 +62,72 @@ _BASE = [3, 2, 4, 5, 6, 7, 8, 9, 10, 12, 16, 24, 40, 72, 136, 264]
 _EXTRA = [0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]
 
 
-def _huffman(rep: list[int]) -> tuple[list[int], list[int]]:
+def _huffman(rep: list[int]) -> tuple[int, list[tuple[int, int]]]:
+    """(mask, table): the next bits of the stream & mask index (symbol, code length)."""
     lengths = []
     for r in rep:
         lengths += [r & 15] * ((r >> 4) + 1)
-    count = [0] * 16
-    for n in lengths:
-        count[n] += 1
-    offs = [0] * 16
-    for i in range(1, 15):
-        offs[i + 1] = offs[i] + count[i]
-    sym = [0] * len(lengths)
-    for i, n in enumerate(lengths):
-        sym[offs[n]] = i
-        offs[n] += 1
-    return count, sym
+    most = max(lengths)
+    table = [(0, 0)] * (1 << most)
+    code = 0
+    for n in range(1, most + 1):
+        for sym in (i for i, m in enumerate(lengths) if m == n):
+            low = int(f"{code ^ ((1 << n) - 1):0{n}b}"[::-1], 2)  # codes are stored bit-inverted, first bit lowest
+            table[low::1 << n] = [(sym, n)] * (1 << (most - n))
+            code += 1
+        code <<= 1
+    return (1 << most) - 1, table
 
 
 _LIT, _LEN, _DIST = _huffman(_LITLEN), _huffman(_LENLEN), _huffman(_DISTLEN)
 
 
 def explode(d: bytes) -> bytes:
-    pos = buf = cnt = 0
-
-    def bits(n: int) -> int:
-        nonlocal pos, buf, cnt
-        while cnt < n:
-            if pos >= len(d):
-                raise ValueError("implode: input ended early")
-            buf |= d[pos] << cnt
-            pos += 1
-            cnt += 8
-        v = buf & ((1 << n) - 1)
-        buf >>= n
-        cnt -= n
-        return v
-
-    def decode(h: tuple[list[int], list[int]]) -> int:
-        count, sym = h
-        code = first = index = 0
-        for n in range(1, 16):
-            code |= bits(1) ^ 1  # codes are stored bit-inverted
-            c = count[n]
-            if code - c < first:
-                return sym[index + (code - first)]
-            index += c
-            first = (first + c) << 1
-            code <<= 1
-        raise ValueError("implode: bad code")
-
-    coded_lit, dict_bits = bits(8), bits(8)
+    if len(d) < 2:
+        raise ValueError("implode: input ended early")
+    coded_lit, dict_bits = d[0], d[1]
+    lit_mask, lit = _LIT
+    len_mask, lens = _LEN
+    dist_mask, dists = _DIST
+    pos, buf, cnt = 2, 0, 0
     out = bytearray()
     while True:
-        if bits(1):
-            s = decode(_LEN)
-            length = _BASE[s] + bits(_EXTRA[s])
-            if length == 519:  # end marker
+        if cnt < 32:  # one step takes at most 30 bits: 1 + 7 + 8 for the length, 8 + 6 for the distance
+            more = d[pos:pos + 8]
+            buf |= int.from_bytes(more, "little") << cnt
+            pos += 8
+            cnt += 8 * len(more)
+        if buf & 1:
+            s, n = lens[buf >> 1 & len_mask]
+            buf >>= n + 1
+            extra = _EXTRA[s]
+            length = _BASE[s] + (buf & ((1 << extra) - 1))
+            buf >>= extra
+            cnt -= n + 1 + extra
+            if length == 519 and cnt >= 0:  # end marker
                 return bytes(out)
             shift = 2 if length == 2 else dict_bits
-            dist = (decode(_DIST) << shift) + bits(shift) + 1
-            for _ in range(length):
-                out.append(out[-dist])
+            s, n = dists[buf & dist_mask]
+            buf >>= n
+            dist = (s << shift) + (buf & ((1 << shift) - 1)) + 1
+            buf >>= shift
+            cnt -= n + shift
+            if cnt >= 0:
+                if dist > len(out):
+                    raise ValueError("implode: a copy from before the start")
+                run = out[-dist:]
+                out += run[:length] if dist >= length else (run * (length // dist + 1))[:length]
+        elif coded_lit:
+            s, n = lit[buf >> 1 & lit_mask]
+            buf >>= n + 1
+            cnt -= n + 1
+            out.append(s)
         else:
-            out.append(decode(_LIT) if coded_lit else bits(8))
+            out.append(buf >> 1 & 255)
+            buf >>= 9
+            cnt -= 9
+        if cnt < 0:
+            raise ValueError("implode: input ended early")
 
 
 def _decompress(data: bytes) -> bytes:
