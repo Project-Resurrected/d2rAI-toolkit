@@ -196,6 +196,14 @@ class Table(NamedTuple):
         return column.lower() in self.col
 
 
+class _Cells(dict):
+    """Raw cell -> cleaned cell; a table repeats few distinct values over many cells."""
+
+    def __missing__(self, v: str) -> str:
+        self[v] = c = cell(v)
+        return c
+
+
 def read_table(path: Path) -> Table:
     with path.open(encoding=ENCODING, newline="") as fh:
         raw = list(csv.reader(fh, delimiter="\t", quoting=csv.QUOTE_NONE))
@@ -205,8 +213,9 @@ def read_table(path: Path) -> Table:
     if header and header[0].startswith("\xef\xbb\xbf"):
         header[0] = header[0][3:]
     rows, lines = [], []
+    clean = _Cells()
     for n, r in enumerate(raw[1:], start=2):
-        r = [cell(c) for c in r]
+        r = [clean[c] for c in r]
         if not any(r) or r[0] == "Expansion" or r[0].lower().startswith("*end*"):
             continue
         rows.append(r)
@@ -215,6 +224,12 @@ def read_table(path: Path) -> Table:
     for i, h in enumerate(header):
         col.setdefault(h.lower(), i)
     return Table(header, rows, lines, col)
+
+
+def _read_once(path: Path, files: dict[Path, Table]) -> Table:
+    if path not in files:
+        files[path] = read_table(path)
+    return files[path]
 
 
 def excel_root(p: Path | None) -> Path | None:
@@ -230,9 +245,10 @@ def excel_root(p: Path | None) -> Path | None:
 class Bank:
     """One table bank: the mod's copy of a table, else pristine D2R's."""
 
-    def __init__(self, name: str, mod: Path, d2r: Path | None):
+    def __init__(self, name: str, mod: Path, d2r: Path | None, files: dict[Path, Table] | None = None):
         self.name = name                      # "" (global/excel) or "base"
         self.mod, self.d2r = mod, d2r
+        self._files = {} if files is None else files  # parsed files, shared by the banks of one validate() call
         self._cache: dict[tuple[str, bool], Table | None] = {}
         self._vals: dict[tuple, set[str] | None] = {}
 
@@ -248,8 +264,8 @@ class Bank:
                 if root is None:
                     continue
                 p = root / f"{name.lower()}.txt"
-                if p.exists():
-                    hit = read_table(p)
+                if p in self._files or p.exists():
+                    hit = _read_once(p, self._files)
                     break
             self._cache[key] = hit
         return self._cache[key]
@@ -380,12 +396,14 @@ class Validator:
         # findings D2R's own copies of the shipped tables produce: (table, column, problem, value)
         self.same: set[tuple[str, str, str, str]] | None = None
         self.fallback = False
+        self.found = 0  # add() calls so far
 
     # -- findings --
     def add(self, sev: str, table: str, row: str, column: str, problem: str, value: str = "",
             item: str | None = None) -> None:
         """`value` is the cell; `item` the part of it the problem is about. An error D2R's own copy of the table
         has with the same value is a warn."""
+        self.found += 1
         shown = f"{item} in {value}" if item else value
         known = self.same is not None and (self.b.prefix(table), column.lower(), problem, shown) in self.same
         if self.fallback:
@@ -640,12 +658,14 @@ class Validator:
             comp_set = comp_set.union(*(self.b.values(f, "alternategfx") or () for f in ("weapons", "armor", "misc")))
         declared = self.plugin_values.get((table, col.lower()), set())
 
+        clean = {""}  # values without a finding: the checks below look only at the value, so repeats are skipped
         for i, r in enumerate(t.rows):
             if ci >= len(r):
                 continue
             v = r[ci]
-            if v == "":
+            if v in clean:
                 continue
+            found = self.found
             row = self.rid(t, i)
             if kind == "int" and not INT.fullmatch(v):
                 self.add("error", table, row, col, "not an integer", v)
@@ -687,6 +707,8 @@ class Validator:
                         self.add("error", table, row, col, "unknown compcode", part.strip())
             if scope:
                 self.check_bbe(table, col, row, v, scope)
+            if self.found == found:
+                clean.add(v)
 
     # -- rules the field schema does not express --
     def engine_rules(self, shipped: set[str], pristine: bool = False) -> list[tuple[str, str, str, str, str, str, str]]:
@@ -838,15 +860,16 @@ class Validator:
             self.r.add(sev, self.b.prefix(table), label, col, problem, value)
 
 
-def function_maxima(base_data_dir: Path | None) -> dict[tuple[str, str], int]:
-    """Highest number D2R's own tables use in each function column (both banks)."""
+def function_maxima(base_data_dir: Path | None, files: dict[Path, Table] | None = None) -> dict[tuple[str, str], int]:
+    """Highest number D2R's own tables use in each function column (both banks). `files`: parsed tables to share."""
+    files = {} if files is None else files
     out: dict[tuple[str, str], int] = {}
     root = excel_root(base_data_dir)
     if root is None:
         return out
     for d in (root, root / "base"):
         for p in d.glob("*.txt"):
-            t = read_table(p)
+            t = _read_once(p, files)
             for ci, h in enumerate(t.header):
                 if not FUNC_COLUMN.search(h):
                     continue
@@ -884,16 +907,18 @@ def validate(data_dir: Path, guide_dir: Path, strings_dir: Path | list[Path] | N
     if strings is None:
         report.notes.append("string keys: no string tables given (not checked)")
 
-    func_max = function_maxima(base_data_dir)
+    files: dict[Path, Table] = {}
+    func_max = function_maxima(base_data_dir, files)
     if not func_max:
         report.notes.append("function numbers: no base D2R data, only the guide's lists are used")
     if not base_data_dir:
         report.notes.append("no base D2R data: tables the mod does not ship cannot be resolved, "
                             "and errors are not compared with D2R's own values")
 
-    banks = [Bank("", mod_root, d2r_root)]
+    banks = [Bank("", mod_root, d2r_root, files)]
     if (mod_root / "base").is_dir() and any((mod_root / "base").glob("*.txt")):
-        banks.append(Bank("base", mod_root / "base", (d2r_root / "base") if d2r_root and (d2r_root / "base").is_dir() else None))
+        banks.append(Bank("base", mod_root / "base", (d2r_root / "base") if d2r_root and (d2r_root / "base").is_dir() else None,
+                          files))
     for bank in banks:
         v = Validator(bank, schema, report, strings, ids, extra_calc_codes or {}, func_max, allow_extended_saves,
                       plugin_values)
@@ -902,7 +927,7 @@ def validate(data_dir: Path, guide_dir: Path, strings_dir: Path | list[Path] | N
             # The same column checks on D2R's own tables: an error D2R itself has becomes a warn. D2R's tables the
             # mod does not ship are checked too, for references into rows the mod renamed or removed.
             shipped = set(bank.mod_tables())
-            pristine = Bank(bank.name, bank.d2r, bank.d2r)
+            pristine = Bank(bank.name, bank.d2r, bank.d2r, files)
             scratch = Report()
             pv = Validator(pristine, schema, scratch, strings, ids, extra_calc_codes or {}, func_max,
                            allow_extended_saves, plugin_values)
