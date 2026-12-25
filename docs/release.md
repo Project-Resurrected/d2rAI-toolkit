@@ -304,7 +304,8 @@ products share one feed ([Shared catalog feed](#shared-catalog-feed)).
 A version that is public never changes. To fix a published release, package a new version.
 
 - The manifest: every file of the 7z is `managed`, except `package.preserve`, which are `shipped_default`;
-  `install_root` is `mods/<folder>`; `compatibility.game_builds` holds the exe's size and sha256;
+  `install_root` is `mods/<folder>`; `compatibility.game_builds` holds the exe's size and sha256
+  (with `catalog.gate_game_build = true` also its `pe_timestamp`: the launcher then refuses Play on any other build);
   `compatibility.loader_series` lists `catalog.loader_series`; without it (exact pins), `loader_versions` and
   `compatibility.loader_builds`, which pins each `catalog.loader_files` entry (the official D2RLoader files, e.g.
   `[{path = "<D2R folder>/D2RLoader.exe"}]`) by version, size and sha256; `required_settings`

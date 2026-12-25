@@ -59,6 +59,17 @@ class CatalogBase(unittest.TestCase):
 
 
 class GenerationTests(CatalogBase):
+    def test_gate_game_build_adds_the_exe_stamp(self):
+        self.exe.write_bytes(b"MZ".ljust(0x3C, b"\0") + (0x40).to_bytes(4, "little") + b"PE\0\0" + bytes(4)
+                             + (0x6AD81202).to_bytes(4, "little"))
+        self.assertNotIn("pe_timestamp", self.generate()[0]["compatibility"]["game_builds"][0])
+        self.cfg["catalog"]["gate_game_build"] = True
+        man, b, feed = self.generate()
+        self.assertEqual(man["compatibility"]["game_builds"][0]["pe_timestamp"], 0x6AD81202)
+        self.assertEqual(pr.catalog_problems(man, feed, b), [])
+        man["compatibility"]["game_builds"][0]["pe_timestamp"] = "0x6ad81202"
+        self.assertNotEqual(pr.catalog_problems(man), [])
+
     def test_manifest_has_the_launcher_shape(self):
         man, b, feed = self.generate()
         self.assertEqual(pr.catalog_problems(man, feed, b), [])

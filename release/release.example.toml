@@ -128,6 +128,8 @@ unnumbered_compatible_versions = []        # e.g. ["0.2.5-alpha", "0.2.6-alpha"]
 upcoming = []                              # other product IDs the feed lists as upcoming, e.g. ["project-09"]
 header_image = ""                          # optional Patch Notes banner, e.g. "https://github.com/<repos.github>/releases/download/v<version>/header.png"; "" = the product's hero art
 game_exe = ""                              # the real D2R.exe the release was tested with (or --game-exe)
+gate_game_build = false                    # true: the launcher refuses Play unless D2R.exe is a build packaged here (by its PE
+                                           # TimeDateStamp, the same in every store); needs min_launcher_version 0.1.8 or later
 # One shared catalog feed for every product (docs/release.md "Shared catalog feed"). Empty: feed.json rides on this
 # product's release and the launcher reads https://github.com/<repos.github>/releases/latest/download/feed.json.
 feed_url = ""                              # the feed URL launchers read, e.g. "https://github.com/<owner>/<catalog-repo>/releases/download/<feed_tag>/feed.json"

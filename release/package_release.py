@@ -77,6 +77,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -324,6 +325,18 @@ def release_status(version: str) -> str:
     return "alpha" if "alpha" in pre else "beta" if pre else "release"
 
 
+def pe_timestamp(exe: Path) -> int:
+    """The PE header's TimeDateStamp of a Windows executable (identifies the game image, not its version label)."""
+    with open(exe, "rb") as f:
+        head = f.read(4096)
+    if head[:2] != b"MZ":
+        raise ValueError(f"{exe} is not a Windows executable")
+    pe = struct.unpack_from("<I", head, 0x3C)[0]
+    if head[pe:pe + 4] != b"PE\0\0":
+        raise ValueError(f"{exe} has no PE header")
+    return struct.unpack_from("<I", head, pe + 8)[0]
+
+
 def game_build(cfg: dict, exe: Path, from_build_info=False) -> dict:
     """compatibility.game_builds entry from the real D2R.exe: its bytes identify the build, not the version label.
     from_build_info (several exes in one release): the label is the Version in the .build.info beside the exe."""
@@ -337,8 +350,9 @@ def game_build(cfg: dict, exe: Path, from_build_info=False) -> dict:
             label = ""
         if not re.fullmatch(r"\d+\.\d+\.\d+", label):
             raise ValueError(f"{exe}: no major.minor.build Version in {exe.parent / '.build.info'}, needed to label it")
+    stamp = {"pe_timestamp": pe_timestamp(exe)} if cfg["catalog"]["gate_game_build"] else {}
     return {"build": label, "platform": "windows_x64", "executable": exe.name,
-            "size": exe.stat().st_size, "sha256": sha256(exe)}
+            "size": exe.stat().st_size, "sha256": sha256(exe)} | stamp
 
 
 def loader_builds(cfg: dict) -> list:
@@ -1125,10 +1139,13 @@ def catalog_problems(man: dict, feed: dict = None, man_bytes: bytes = None, arch
         add("compatibility.game_builds is empty")
     for i, g in enumerate(c.get("game_builds") or []):
         where = f"compatibility.game_builds[{i}]"
-        if set(g) != {"build", "platform", "executable", "size", "sha256"}:
+        if set(g) - {"pe_timestamp"} != {"build", "platform", "executable", "size", "sha256"}:
             add(f"{where}: keys {sorted(g)}")
         if not str(g.get("build") or "").strip():
             add(f"{where}.build is empty")
+        stamp = g.get("pe_timestamp", 0)
+        if type(stamp) is not int or not 0 <= stamp < 1 << 32:
+            add(f"{where}.pe_timestamp {stamp!r} is not a 32-bit number")
         if g.get("platform") != "windows_x64":
             add(f"{where}.platform {g.get('platform')!r} is not windows_x64")
         if path_problem(g.get("executable")):
