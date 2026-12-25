@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -90,6 +92,24 @@ class ValidateGuideCorrections(unittest.TestCase):
         for bad in ({"skills.ItemTarget": "5"}, {"skills.ItemTarget": None}, {"ItemTarget": ["5"]}):
             with self.assertRaises(ValueError):
                 self.run_validate(bad)
+
+    def test_every_row_with_a_repeated_bad_value_is_reported(self) -> None:
+        with mock.patch.dict(TABLES, skills="skill\tItemTarget\nA\t1\nB\t6\nC\t1\nD\t6\nE\t 6 \n"):
+            errs = self.errors(self.run_validate(), "skills")
+        self.assertEqual([e[0] for e in errs], ["B", "D", "E"])
+
+    def test_each_table_file_is_parsed_once(self) -> None:
+        tmp = Path(self._tmp.name)
+        self.run_validate()  # writes the files; validated again below as a mod that ships D2R's own tables
+        base = tmp / "base"
+        shutil.copytree(tmp / "data", base)
+        (tmp / "data/global/excel/misc.txt").unlink()  # not shipped: read from the base
+        with mock.patch.object(validate, "read_table", wraps=validate.read_table) as read:
+            r = validate.validate(tmp / "data", tmp / "guide", tmp / "strings", base_data_dir=base)
+        paths = [c.args[0] for c in read.call_args_list]
+        self.assertEqual(len(paths), len(set(paths)))
+        self.assertEqual(r.errors, [])  # the same findings as D2R's own copies: warnings
+        self.assertEqual(len([f for f in r.warnings if f.table == "skills"]), 2)
 
 
 if __name__ == "__main__":
