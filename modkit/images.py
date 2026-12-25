@@ -50,8 +50,8 @@ def read_png(path: str | Path) -> Image:
     raw = zlib.decompress(idat)
     if len(raw) < h * (stride + 1):
         raise ValueError(f"{path}: the image data is cut short")
-    if ctype == 3 and not palette:
-        raise ValueError(f"{path}: a palette PNG without a palette")
+    if ctype == 3 and (not palette or len(palette[-1]) != 3):
+        raise ValueError(f"{path}: a palette PNG without a whole palette")
     rows = []
     prev = bytes(stride)
     for i in range(0, h * (stride + 1), stride + 1):
@@ -116,6 +116,8 @@ def read_sprite(path: str | Path) -> tuple[Image, int, int]:
     if magic != b"SpA1" or version != 31:
         raise ValueError(f"{path}: sprite version {version} (only uncompressed version 31 is supported)")
     rgba = data[SPRITE_HEAD.size:SPRITE_HEAD.size + width * height * 4]
+    if len(rgba) < width * height * 4:
+        raise ValueError(f"{path}: the image data is cut short")
     return (width, height, rgba), frame_w, max(frames, 1)
 
 
@@ -181,6 +183,8 @@ def crop(img: Image, x: int, y: int, cw: int, ch: int) -> Image:
 def paste(dst: Image, src: Image, x: int, y: int) -> Image:
     w, h, d = dst
     sw, sh, s = src
+    if len(d) < w * h * 4 or len(s) < sw * sh * 4:
+        raise ValueError(f"image data is cut short: {len(s)} bytes for {sw} x {sh}, {len(d)} for {w} x {h}")
     out = bytearray(d)
     for r in range(sh):
         if 0 <= y + r < h:
