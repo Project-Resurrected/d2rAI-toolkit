@@ -11,12 +11,15 @@ is at most 16384 px wide), panel backgrounds 1162 x 1507.
 """
 from __future__ import annotations
 
+import re
 import struct
 import zlib
+from itertools import accumulate
 from pathlib import Path
 
 Image = tuple[int, int, bytes]
 SPRITE_HEAD = struct.Struct("<4sHHIIIIIIII")
+OPAQUE = re.compile(rb"[^\0]+")
 
 
 # ---------------------------------------------------------------- PNG
@@ -45,43 +48,53 @@ def read_png(path: str | Path) -> Image:
     channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[ctype]
     stride = w * channels
     raw = zlib.decompress(idat)
-    out = bytearray()
-    prev = bytearray(stride)
-    i = 0
-    for _ in range(h):
-        f = raw[i]
-        line = bytearray(raw[i + 1:i + 1 + stride])
-        i += 1 + stride
-        for x in range(stride):
-            a = line[x - channels] if x >= channels else 0
-            b = prev[x]
-            c = prev[x - channels] if x >= channels else 0
-            if f == 1:
-                line[x] = (line[x] + a) & 255
-            elif f == 2:
-                line[x] = (line[x] + b) & 255
-            elif f == 3:
-                line[x] = (line[x] + ((a + b) >> 1)) & 255
-            elif f == 4:
-                p = a + b - c
-                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
-                line[x] = (line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
-        prev = line
-        for x in range(w):
-            px = line[x * channels:(x + 1) * channels]
-            if ctype == 6:
-                out += px
-            elif ctype == 2:
-                out += px + b"\xff"
-            elif ctype == 0:
-                out += bytes((px[0], px[0], px[0], 255))
-            elif ctype == 4:
-                out += bytes((px[0], px[0], px[0], px[1]))
-            else:
-                r, g, bb = palette[px[0]]
-                alpha = trns[px[0]] if trns and px[0] < len(trns) else 255
-                out += bytes((r, g, bb, alpha))
+    if len(raw) < h * (stride + 1):
+        raise ValueError(f"{path}: the image data is cut short")
+    if ctype == 3 and not palette:
+        raise ValueError(f"{path}: a palette PNG without a palette")
+    rows = []
+    prev = bytes(stride)
+    for i in range(0, h * (stride + 1), stride + 1):
+        prev = _unfilter(raw[i], bytearray(raw[i + 1:i + 1 + stride]), prev, channels)
+        rows.append(prev)
+    px = b"".join(rows)
+    if ctype == 6:
+        return w, h, px
+    if ctype == 3:
+        if max(px, default=0) >= len(palette):
+            raise ValueError(f"{path}: a pixel outside the palette")
+        planes = [px.translate(bytes(c[k] for c in palette).ljust(256, b"\0")) for k in range(3)]
+        planes.append(px.translate((trns or b"")[:256].ljust(256, b"\xff")))
+    else:  # RGB, or one grey plane three times; then the alpha plane, if there is one
+        planes = [px[k::channels] for k in ((0, 1, 2) if ctype == 2 else (0, 0, 0))]
+        planes.append(px[1::2] if ctype == 4 else b"\xff" * (w * h))
+    out = bytearray(w * h * 4)
+    for k, plane in enumerate(planes):
+        out[k::4] = plane
     return w, h, bytes(out)
+
+
+def _unfilter(kind: int, line: bytearray, prev: bytes, channels: int) -> bytearray:
+    """One PNG row without its filter (PNG specification, 9.2); prev is the unfiltered row above."""
+    if kind == 1:
+        for k in range(channels):
+            line[k::channels] = bytes(accumulate(line[k::channels], lambda a, v: (a + v) & 255))
+    elif kind == 2:
+        line[:] = bytes([(v + b) & 255 for v, b in zip(line, prev)])
+    elif kind in (3, 4):
+        for k in range(channels):
+            a = c = 0  # the pixel to the left, and the one above it
+            vals = []
+            for v, b in zip(line[k::channels], prev[k::channels]):
+                if kind == 3:
+                    a = (v + ((a + b) >> 1)) & 255
+                else:
+                    pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - c - c)
+                    a = (v + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+                    c = b
+                vals.append(a)
+            line[k::channels] = bytes(vals)
+    return line
 
 
 def write_png(path: str | Path, img: Image) -> None:
@@ -171,12 +184,12 @@ def paste(dst: Image, src: Image, x: int, y: int) -> Image:
     out = bytearray(d)
     for r in range(sh):
         if 0 <= y + r < h:
-            for c in range(sw):
-                if 0 <= x + c < w:
-                    so = (r * sw + c) * 4
-                    if s[so + 3]:
-                        do = ((y + r) * w + x + c) * 4
-                        out[do:do + 4] = s[so:so + 4]
+            row = r * sw * 4
+            for run in OPAQUE.finditer(s[row + 3:row + sw * 4:4]):  # runs of pixels that are not fully transparent
+                c0, c1 = max(run.start(), -x), min(run.end(), w - x)
+                if c0 < c1:
+                    do = ((y + r) * w + x) * 4
+                    out[do + c0 * 4:do + c1 * 4] = s[row + c0 * 4:row + c1 * 4]
     return w, h, bytes(out)
 
 

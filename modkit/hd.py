@@ -90,8 +90,9 @@ def pressed(img: images.Image) -> images.Image:
     """The pressed frame: the icon darkened, as D2R's pressed icons look."""
     w, h, rgba = img
     out = bytearray(rgba)
-    for i in range(0, len(out), 4):
-        out[i], out[i + 1], out[i + 2] = out[i] * 3 // 5, out[i + 1] * 3 // 5, out[i + 2] * 3 // 5
+    darker = bytes(v * 3 // 5 for v in range(256))
+    for k in range(3):
+        out[k::4] = out[k::4].translate(darker)
     return w, h, bytes(out)
 
 
