@@ -348,6 +348,64 @@ class Synthetic(unittest.TestCase):
             self.assertEqual(tuple(it.get(k) for k in ("code", "defense", "max_dur", "dur", "qty_flag", "quantity")), want)
             self.assertEqual((size, si.encode_item(t, it)), (len(raw), raw))
 
+    def named_record(self, raw: bytes, runeword=False) -> tuple[dict, bytes]:
+        """A plain cap, and its record with the personalized flag and these name bytes put in by hand."""
+        cap = {**si.build_item(self.t, CAP, 0, random.Random(1)), "gfx": None, "class_info": None}
+        at = 62 + sum(si.HUFFMAN[c][1] for c in "tcp ") + 46 + 2 + 16  # header, code, filled-quality, flags, unique id
+        if runeword:  # normal quality has no id; the 16-bit runeword takes its place
+            del cap["qid"]
+            cap.update(quality=2, flags=cap["flags"] | si.RUNEWORD, runeword=0x501B, rw_props=[[80, None, 3]])
+        plain, w = si.encode_item(self.t, cap), saves.BitWriter()
+        for part in (plain, raw):
+            for c in part:
+                w.write(c, 8)
+        n = 8 * len(plain)
+        w.bits = w.bits[:at] + w.bits[n:] + w.bits[at:n]
+        w.bits[24] = 1  # flag 0x1000000
+        return cap, w.bytes()
+
+    def test_personalized_name_sits_between_the_runeword_and_the_guid(self):
+        for name in ("Synth", "Zo\u00eb", "x", "\U0001f600" * 15):
+            for runeword in (False, True):
+                with self.subTest(name=name, runeword=runeword):
+                    cap, raw = self.named_record(name.encode() + b"\0", runeword)
+                    want = {**cap, "flags": cap["flags"] | si.PERSONALIZED, "personal_name": name}
+                    it, size = si.decode_item(self.t, raw + b"\xff")
+                    self.assertEqual((it, size), ({k: v for k, v in want.items() if k != "children"}, len(raw)))
+                    self.assertEqual(si.encode_item(self.t, want), raw)
+        raw = self.named_record(b"Zo\xeb\0")[1]  # not UTF-8: still byte for byte
+        self.assertEqual(si.encode_item(self.t, si.decode_item(self.t, raw)[0]), raw)
+
+    def test_personalized_items_in_a_save(self):
+        """Equipped and in the stash (page 5), each before an ordinary item."""
+        rune = si.simple_item(self.t, "r01", 0, 0, random.Random(1))
+        cap = {**self.named_record(b"")[0], "personal_name": "Synth"}
+        cap["flags"] |= si.PERSONALIZED
+        stash = {**cap, "location": 0, "equip": 0, "x": 0, "y": 0, "page": 5}
+        items = [cap, rune, stash, {**rune, "page": 5, "x": 4}]
+        data = self.tmpl.read_bytes()
+        sec = si.Sections(self.t, data)
+        data = (data[:sec.jm + 2] + struct.pack("<H", len(items)) + b"".join(si.encode_tree(self.t, i) for i in items)
+                + data[sec.items_end:])
+        self.assertEqual(si.Sections(self.t, data).items, items)
+        dest = self.out / "Named.d2s"
+        dest.write_bytes(data)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            si.main(["--excel", str(self.dir / "excel"), "--decode", str(dest)])
+        self.assertEqual(out.getvalue().count("Testing Cap"), 2)
+
+    def test_broken_personalized_names_are_refused(self):
+        for raw, why in ((b"\0", "1-60 bytes"), (b"x" * 61 + b"\0", "no closing zero after 60 bytes")):
+            with self.subTest(raw), self.assertRaisesRegex(ValueError, why):
+                si.decode_item(self.t, self.named_record(raw)[1])
+        with self.assertRaisesRegex(ValueError, "before the end of the data"):
+            si.decode_item(self.t, self.named_record(b"Synth\0")[1][:22])
+        cap = self.named_record(b"")[0]
+        cap["flags"] |= si.PERSONALIZED
+        for name in ("", "x" * 61, "\u00eb" * 31, "a\0b"):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "1-60 bytes"):
+                si.encode_item(self.t, {**cap, "personal_name": name})
+
     def test_wrong_class_template_and_versions_are_refused(self):
         with self.assertRaisesRegex(ValueError, "is a Tester, not a Other"):
             self.write(**{"class": "Other", "skills": {}})
@@ -394,6 +452,8 @@ def bits_before_end(it: dict) -> int:
                 w2.write(*si.HUFFMAN[c])
         elif w == "list":
             si._write_list(T, w2, it[name])
+        elif w == "name":
+            w2.write(0, 8 * len(it[name].encode("utf-8", "surrogateescape")) + 8)
         else:
             w2.write(it[name], w)
         n[0] += len(w2.bits)

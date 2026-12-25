@@ -88,6 +88,7 @@ from .tsv import Table
 SAVE_VERSIONS = (0x44520006,)
 ITEM_VERSION = 6
 SIMPLE, SOCKETED, ETHEREAL, PERSONALIZED, RUNEWORD, STAMPED = 0x200000, 0x800, 0x400000, 0x1000000, 0x4000000, 0x10000000
+NAME_BYTES = 60  # a personalized item's name: the game's buffer is 61 bytes with the closing zero
 SLOTS = {n: i for i, n in enumerate(("", "head", "neck", "torso", "right_hand", "left_hand", "right_ring",
                                      "left_ring", "belt", "feet", "gloves"), 0) if n}
 # stats the engine saves as one id followed by the next members' values
@@ -234,7 +235,8 @@ def _stacks(row: dict) -> bool:
 
 def item_layout(t: Tables, it: dict, f, flag) -> None:
     """The one item layout, used by decode and encode: f(name, bits) is a field, flag(name) a field that is absent
-    when it holds None (a 1-bit presence flag before it)."""
+    when it holds None (a 1-bit presence flag before it). bits is None for the item code, "list" for a stat list and
+    "name" for a zero-terminated name."""
     for name, n in (("flags", 32), ("version", 8), ("mode", 4), ("location", 3), ("equip", 4), ("x", 4),
                     ("y", 4), ("page", 3)):
         f(name, n)
@@ -253,8 +255,6 @@ def item_layout(t: Tables, it: dict, f, flag) -> None:
         if _stacks(row):
             f("quantity", 9)  # observed on simple runes, gems and potions
         return
-    if flags & PERSONALIZED:
-        raise ValueError(f"{code}: personalized items are not supported")
     for name, n in (("filled", 3), ("seed", 32), ("ilvl", 7), ("quality", 4)):
         f(name, n)
     flag("gfx", 3)
@@ -276,6 +276,8 @@ def item_layout(t: Tables, it: dict, f, flag) -> None:
         f("runeword", 16)
     if code in ("tbk", "ibk"):
         f("book", 5)
+    if flags & PERSONALIZED:
+        f("personal_name", "name")
     flag("guid", 128)
     if kind == "armor":
         f("defense", _width(t, 31, "Save Bits", 11))
@@ -340,12 +342,31 @@ def _write_list(t: Tables, w: _Out, props: list[list]) -> None:
     w.write(0xFFFF, 16)
 
 
+def _check_name(raw: bytes) -> bytes:
+    if not 1 <= len(raw) <= NAME_BYTES or 0 in raw:
+        raise ValueError(f"personalized name {raw!r} is not 1-{NAME_BYTES} bytes without a zero")
+    return raw
+
+
+def _read_name(b: _Bits) -> str:
+    raw = bytearray()
+    try:
+        while c := b.read(8):
+            raw.append(c)
+            if len(raw) > NAME_BYTES:
+                raise ValueError(f"personalized name has no closing zero after {NAME_BYTES} bytes")
+    except IndexError:
+        raise ValueError("personalized name has no closing zero before the end of the data") from None
+    return _check_name(bytes(raw)).decode("utf-8", "surrogateescape")  # any bytes re-encode unchanged
+
+
 def decode_item(t: Tables, data: bytes, pos: int = 0) -> tuple[dict, int]:
     """One item record at data[pos:] -> (fields, record length in bytes). Socket children are not included."""
     b, it = _Bits(data, pos), {}
 
     def f(name, n):
-        it[name] = b.code() if n is None else _read_list(t, b) if n == "list" else b.read(n)
+        it[name] = (b.code() if n is None else _read_list(t, b) if n == "list" else _read_name(b) if n == "name"
+                    else b.read(n))
 
     def flag(name, n):
         it[name] = b.read(n) if b.read(1) else None
@@ -366,6 +387,9 @@ def encode_item(t: Tables, it: dict) -> bytes:
                 w.write(*HUFFMAN[c])
         elif n == "list":
             _write_list(t, w, it[name])
+        elif n == "name":
+            for c in _check_name(it[name].encode("utf-8", "surrogateescape")) + b"\0":
+                w.write(c, 8)
         else:
             w.write(it[name], n)
 
