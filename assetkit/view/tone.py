@@ -280,17 +280,21 @@ def _tent(src, w, h):
     return _sep(src, _taps(h, sh, W), _taps(w, sw, W))
 
 
-def game_bloom(v, cutoff: float = 1.0, intensity: float = 1.0, levels: int = BLOOM_LEVELS, store=r11g11b10):
+def game_bloom(v, cutoff: float = 1.0, intensity: float = 1.0, levels: int = BLOOM_LEVELS, store=r11g11b10,
+               shrink: int = 0):
     """The light the game's bloom adds to an exposed HDR image v (H, W, 3) (the chain above, without the dither):
     0.2 x intensity x tent(mip 0) after the cascade; every intermediate target stored as the game's R11G11B10 (`store`;
-    None: exact floats). Resolution-dependent as in the game (texel offsets)."""
+    None: exact floats). Resolution-dependent as in the game (texel offsets). `shrink`: v shows the scene 2^shrink times
+    smaller than the game does: that many of the narrowest levels are below its pixels and add their light unspread, so
+    the glow keeps its reach in the scene."""
     st = store or (lambda x: np.asarray(x, np.float32))
     v = np.asarray(v, np.float32)
     H, W = v.shape[:2]
     y = v @ LUMA.astype(np.float32)
     c = st(np.where((y < cutoff)[..., None], 0.0, v / (1.0 + y)[..., None]))
     mips = [c]
-    for _ in range(levels):
+    shrink = min(max(int(shrink), 0), levels - 1)
+    for _ in range(levels - shrink):
         if min(mips[-1].shape[:2]) < 2:
             break
         mips.append(st(_down9(mips[-1])))
@@ -298,7 +302,7 @@ def game_bloom(v, cutoff: float = 1.0, intensity: float = 1.0, levels: int = BLO
     for k in range(len(mips) - 2, -1, -1):
         h, w = mips[k].shape[:2]
         mips[k] = st(mips[k] + _tent(mips[k + 1], w, h))
-    return (GAME_BLOOM_SCALE * float(intensity)) * _tent(mips[0], W, H)
+    return (GAME_BLOOM_SCALE * float(intensity)) * (_tent(mips[0], W, H) + shrink * c)
 
 
 _CLUTS = {}

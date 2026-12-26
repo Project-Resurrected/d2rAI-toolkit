@@ -117,7 +117,8 @@ class Rig:
         b = self.post.get("bloom") or {}
         e = max(self.exposure, 1e-12)
         if b.get("model") == "game":
-            return tone.game_bloom(np.asarray(c) * e, float(b.get("cutoff", 1.0)), float(b.get("intensity", 1.0))) / e
+            return tone.game_bloom(np.asarray(c) * e, float(b.get("cutoff", 1.0)), float(b.get("intensity", 1.0)),
+                                   shrink=b.get("shrink", 0)) / e
         return tone.bloom(np.asarray(c) * e, float(b.get("cutoff", 1.0)), float(b.get("intensity", 1.0)),
                           int(b.get("levels", 5)), float(b.get("gain", 1.0))) / e
 

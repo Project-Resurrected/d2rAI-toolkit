@@ -98,7 +98,7 @@ fn shading_normal(i: VOut, front: bool, s: vec4<f32>) -> vec3<f32> {
   let t = i.tan.xyz - ng * dot(ng, i.tan.xyz);
   if (dot(t, t) < 1e-8) { return ng; }
   let tn = normalize(t);
-  let bn = cross(ng, tn) * select(1.0, -1.0, i.tan.w < 0.0);
+  let bn = cross(tn, ng) * select(1.0, -1.0, i.tan.w < 0.0);     // ps_models_p: T x N x w, up the texture (green up)
   let x = s.a * 2.0 - 1.0;
   let y = (s.g * 2.0 - 1.0) * u.p0.z;
   let z = sqrt(max(0.0, 1.0 - x * x - y * y));
@@ -390,7 +390,9 @@ fn fs_terrain(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
   let pass_id = i32(u.p0.x + 0.5);
   if (pass_id == 11) { return vec4<f32>(vec3<f32>(clamp(i.wpos.y / 20.0, 0.0, 1.0)), 1.0); }
   if (pass_id == 1 || pass_id == 5) { return vec4<f32>(alb, 1.0); }
-  let n = shading_normal(i, front, nm);
+  var fr_ = i;
+  fr_.tan = vec4<f32>(1.0, 0.0, 0.0, -1.0);      // vs_terrain's frame: the world's x axis, w -1 (the layers lie on world x, z)
+  let n = shading_normal(fr_, front, nm);
   if (pass_id == 2) { return vec4<f32>(n * 0.5 + vec3<f32>(0.5), 1.0); }
   if (u.g0.x > 0.5) { return vec4<f32>(game_shade(n, normalize(u.view_dir.xyz), i.wpos, alb, vec4<f32>(orm.rg, 0.0, 1.0)), 1.0); }
   let ao = orm.r;

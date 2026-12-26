@@ -71,14 +71,18 @@ falls off as `max(1 - (d / r)^attenuation, 0)^2 / (1 + 0.0929 d^2)`. Nothing her
 
 **The game's vignette.** The game multiplies the exposed scene by a screen vignette (`ps_create_vignette_p`,
 `data/hd/global/textures/vignette/vignette.texture`): 1 in the middle, 0.7 about 60 % of the way out, 0.4 at the left and
-right edges, 0.26 in the corners. A map render has none, so it looks like the middle of a game screen everywhere. To compare
+right edges, 0.26 in the corners. A map render has none, so it looks like the middle of a game screen everywhere.
+The game's bloom is a fixed number of pixels wide; on a map
+drawn smaller than the game the viewer narrows it, so the glow reaches as far across the ground as in the game.
 with a capture use `--screen X,Y`: one 1920 x 1080 game screen with the player at that cell, their light and the vignette.
 
 **Lava** (`LavaMaterial`) is the game's `ps_lava_p` ported from its bytecode ([hd-graphics.md](hd-graphics.md#lava)); it has no
 tuned number. Checked against a 1080p capture of the River of Flame (build 95032) at the same camera, player and place in the
 level: lava in the middle of the screen (213, 158, 44) against the game's (210, 151, 42), the dimmed sides 10-20 % brighter
 than the game's, rock equal at every percentile, and the picture changes with time at the game's rate (correlation at lags
-0.1 to 3 s within 0.003). The pattern depends on where the room lies in its level (it repeats every 125 units), so a room
+0.1 to 3 s within 0.003). A modded surface on
+two more screens: bright share (luma over 128) 0.31 against 0.27 and 0.65 against 0.66, mean luma 85 against 84 and 145
+against 154. The pattern depends on where the room lies in its level (it repeats every 125 units), so a room
 rendered alone shows another part of the same pattern.
 
 **Effects.** The placed particle effects (fires, smoke, lava glow and splash, drips, flies) of the preset, its prefabs and

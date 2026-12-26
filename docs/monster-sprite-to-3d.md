@@ -182,7 +182,7 @@ sprite's baked light gets lit a second time.
 
 **Material.**
 - Normal maps are DXT5nm (rule E3).
-- For matte parts set ORM alpha to 0: alpha is a specular level (rule E5).
+- Matte parts come from roughness: ORM alpha is the material's glow mask, not a specular level (rule E5).
 - Keep dark parts dark in the albedo (rule E6).
 - Fungus flesh: roughness 0.95, metal 0, low specular.
 
@@ -328,7 +328,7 @@ the viewer; that difference was accepted.
 - **E3** Normal maps are DXT5nm: BC3 read as linear, R 255, G = y (up the texture), B 0, A = x, with 128 = 0. Plain
   RGB normals are read as tangents, and the light then follows the UV charts.
 - **E4** The floor hides everything below y = 0.
-- **E5** ORM alpha is a specular level. Roughness 255 with metal 0 is not matte while alpha is 255.
+- **E5** ORM alpha masks the material's own glow (255 = none); it is not a specular level.
 - **E6** A black dielectric still reflects about 4 % of the environment. A near-black part needs metal, or a matte,
   low-spec material with the albedo painted at the right level.
 - **E7** 65,535 vertices per mesh with 16-bit indices, which are unsigned.
@@ -368,7 +368,7 @@ Lessons about the process:
 - [ ] Design graph -> low and high meshes; parametric rigid parts on their fitted frames; sculpt.
 - [ ] UVs in free texels; paint; Cycles bake; protected texels kept per block; gutter filled.
 - [ ] Graph weights, smoothed; stretch check; LODs; triangle budget.
-- [ ] DXT5nm normals; ORM alpha 0 on matte parts; glow layer with identity UVs and a small gain.
+- [ ] DXT5nm normals; ORM alpha 255; glow layer with identity UVs and a small gain.
 - [ ] NU, WL, A1, A2, GH fitted over 8 facings on a donor-trunk base.
 - [ ] Death retimed; hand-over inside DT; corpse pose; corpse texels; dead glow zero; dead part dimmed.
 - [ ] Viewer sheet, close-ups, turntable, metrics; approved parts byte-checked.

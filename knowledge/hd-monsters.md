@@ -97,7 +97,7 @@ classic sprite stays the reference, and the model is **built by hand**, not reco
 | Shape | a design graph of centre-line nodes run through Blender's skin modifier and subdivision (an outside process); rigid parts (a cap, a shell, a weapon) as a parametric grid; sculpted high mesh for the bake |
 | Paint and bake | vertex colours painted in classic's layout, baked high to low with Cycles: normal, AO, albedo, roughness, glow |
 | Weights and LODs | weights from the design graph (no weight crosses air), a stretch check over every clip, decimated LODs |
-| Material and glow | DXT5nm normals, ORM alpha 0 on matte parts, a self-lit layer copied from a stock glowing monster |
+| Material and glow | DXT5nm normals, ORM alpha 255 (it masks the material's own glow, rule E5), a self-lit layer copied from a stock glowing monster |
 | Clips | one pose per classic frame, fitted over all 8 facings at once (below) |
 | Death and corpse | death retimed to classic's DT frames, a corpse pose fitted to the DD frames, corpse texels of its own |
 | Check | the viewer first, then one in-game sign-off ([hd-viewer.md](hd-viewer.md)) |

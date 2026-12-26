@@ -34,7 +34,7 @@ decides.
 
 Measures one or more native monsters' HD maps (every `_alb` + `_orm` set the unit lists) and the candidate's maps,
 and prints them side by side: albedo luminance (Rec. 709 on the stored sRGB values), occlusion, roughness and metal as
-p10/p50/p90 over covered texels (albedo not black), the ORM alpha (specular level), and the native channel packing.
+p10/p50/p90 over covered texels (albedo not black), the ORM alpha (the material's glow mask, rule E5), and the native channel packing.
 
 ```
 fidelity calib --ref skeleton1,mummy1 --albedo final/body_albedo.png --orm final/body_orm.png [--normal N] [--json out.json]

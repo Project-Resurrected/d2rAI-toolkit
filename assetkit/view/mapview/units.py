@@ -101,6 +101,8 @@ def scene_extras(fs, logical: str, src, fr, R, cam, fx=True, objects=True, log=N
             if path is None:
                 info["objects_without_hd_unit"] += 1
                 continue
+            if "skeleton_spawn" in path:             # lies hidden until its monster rises
+                continue
             if path not in cache:
                 try:
                     cache[path] = S.load_unit(fs, path)

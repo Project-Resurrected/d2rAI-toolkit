@@ -28,7 +28,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import camera, preset
-from .frame import Frame
+from .frame import SCREEN_SCALE, Frame
 
 HD_LAYERS = ("terrain", "decals", "walls", "props", "prefabs", "lights", "fx", "units", "objects", "grid")
 DEFAULT_HD = {"terrain", "decals", "walls", "props", "prefabs", "lights", "fx", "units"}
@@ -378,6 +378,8 @@ def render(src, fr: Frame, layers=None, preset_path=None, roots=None, work_data=
         rg = replace(rg, light=replace(rg.light, points=tuple(rg.light.points) + tuple(pts)))
     rg = replace(rg, light=replace(rg.light, floor_clip=0.0))
 
+    if rg.game_bloom():         # its glow is so many pixels wide at the game's zoom: keep that reach on a smaller map
+        rg = replace(rg, post=dict(rg.post, bloom=dict(rg.post["bloom"], shrink=round(math.log2(max(SCREEN_SCALE / fr.scale, 1.0))))))
     if fr.screen:
         try:
             rg = replace(rg, post=dict(rg.post, vignette=vignette(fs, size)))
