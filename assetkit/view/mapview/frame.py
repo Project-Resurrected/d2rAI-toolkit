@@ -76,6 +76,10 @@ class Frame:
         sides and above and `below` cells below (a tall piece standing below the frame reaches up into it). On the
         screen, not in a box of cells: a crop's rectangle covers cells far outside its own cell range."""
         pts = [(cx + a, cy + b) for a in (0.0, reach) for b in (0.0, reach)] if reach else [(cx, cy)]
+        return self.near_points(pts, side, below)
+
+    def near_points(self, pts, side: float = 3.0, below: float = 12.0) -> bool:
+        """`near` for an outline: the screen rectangle around the cells `pts` against the widened frame."""
         xs = [(a - b) * CELL_DX for a, b in pts]
         ys = [(a + b) * CELL_DY for a, b in pts]
         return not (max(xs) < self.left - side * 2 * CELL_DX or min(xs) > self.right + side * 2 * CELL_DX

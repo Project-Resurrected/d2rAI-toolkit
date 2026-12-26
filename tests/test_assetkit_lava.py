@@ -1,0 +1,136 @@
+"""LavaMaterial (ps_lava_p) in map renders: texture format 57, the material's parameters, the uniform packing, point-light
+cones, the culling of room-sized surfaces, and with a GPU (HDFX_GPU_TESTS=1) the flow, the crust and the shoreline."""
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+try:
+    import numpy as np
+    import PIL  # noqa: F401
+    import scipy  # noqa: F401
+except ImportError as e:
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % e)
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from assetkit.formats import d2r_texture as dt  # noqa: E402
+from assetkit.view import camera, gpu, gr2, sheets  # noqa: E402
+from assetkit.view.mapview import frame, hd  # noqa: E402
+
+LAYER = {"IsNoiseInverted": 0, "HeightBlendThreshold": 0.05, "NoiseScale": 0.2, "NoiseTilingOffset": 0.0, "HeightBias": 0.2,
+         "NormalIntensity": 1.0, "EmissiveIntensity": 60.0, "FlowIntensity": 1.5, "FlowSpeed": 1.75, "TextureScale": 1.5}
+LAVA = {"LavaFlowNormalIntensity": 1.0, "LavaFlowNormalSpeed": 0.3, "LavaFlowTextureScale": 1.0, "LavaFlowIntensity": 2.0,
+        "LavaFlowDirection": np.pi / 2, "LavaEmissiveIntensity": 5.0, "LavaShorelineThresholdHard": 0.1,
+        "LavaShorelineThresholdSoft": 2.2, "layers": [dict(LAYER, HeightBias=1.0), LAYER, dict(LAYER, EmissiveIntensity=2.0)]}
+
+
+class Tree(dict):
+    """A Granny object as gr2 reads it: fields in `f`, `get`."""
+    @property
+    def f(self):
+        return self
+
+
+class Cpu(unittest.TestCase):
+    def test_format_57_is_bc1(self):
+        block = bytes([0x00, 0xF8, 0x00, 0x00, 0, 0, 0, 0])            # colour 0 = 565 red, every index 0
+        np.testing.assert_array_equal(dt.decode(57, 4, 4, block), np.tile(np.uint8([255, 0, 0, 255]), (4, 4, 1)))
+
+    def test_material_params(self):
+        ed = Tree(technique="LavaMaterial", LavaConstants=Tree({k: v for k, v in LAVA.items() if k != "layers"}),
+                  LavaLayerConstants=[Tree(x) for x in LAVA["layers"]])
+        got = gr2.material_params({"ExtendedData": SimpleNamespace(obj=ed)})["lava"]
+        self.assertEqual(got, LAVA)
+
+    def test_pack(self):
+        u = gpu.pack_lava(LAVA, 3.0, 50.0).reshape(-1, 4)
+        self.assertEqual(u.size, gpu.LAVA_FLOATS)
+        np.testing.assert_allclose(u[0, :2], [3.0, 50.0])
+        np.testing.assert_allclose(u[1], [0.04, 0.3, 1.0, 5.0], rtol=1e-6)
+        np.testing.assert_allclose(u[2], [0.0, 2.0, 0.1, 2.2], atol=1e-6)                 # intensity x (cos, sin)
+        np.testing.assert_allclose(u[6:9], [[0.05, 0.2, 0.0, 0.2], [0, 1, 60, 1.5], [1.5, 1.75, 0, 0]], rtol=1e-6)
+
+    def test_same_size_drops_mips(self):
+        a = [np.full((n, n, 4), n, np.uint8) for n in (8, 4, 2)]
+        out = gpu.same_size([a, a[1:]])
+        self.assertEqual([m.shape[0] for m in out[0]], [4, 2])
+
+    def test_point_extras(self):
+        u = gpu.pack_point_extras([{"specular": 0.0}, {"spot": {"dir": (0, -1, 0), "cone": 0.5}}]).reshape(-1, 4)
+        np.testing.assert_allclose(u[:4], [[0, 0, 0, 0], [1, 0, 0, 0], [0, -1, 0, 0.5], [0, 1, 0, 0]])
+
+    def test_room_surface_is_not_culled_by_its_pivot(self):
+        fr = frame.Frame(18, 18, 20, 20, 1.0)
+        place = lambda m, x: SimpleNamespace(kind="prop", wall=False, model=m, matrix=np.array(   # noqa: E731
+            [[1, 0, 0, x], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1.0]]))
+        sc = SimpleNamespace(placements=[place("a/lava_river.model", 0), place("a/lava_river.model", 5000), place("a/rock.model", 0)])
+        with patch.object(hd, "ground_box", lambda fs, m: [(0, 0), (250, 0), (0, 250), (250, 250)]):
+            got = hd.select(sc, fr, {"props"}, fs=object())
+        self.assertEqual(got, sc.placements[:1])
+
+    def test_webp_keeps_real_time(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as d:
+            fr = [np.full((8, 8, 3), 60 * i, np.uint8) for i in range(4)]
+            p = sheets.write_anim(fr, Path(d) / "c.webp", 20)
+            with Image.open(p) as im:
+                total = 0
+                for i in range(im.n_frames):
+                    im.seek(i)
+                    im.load()
+                    total += im.info["duration"]
+        self.assertEqual(total, 200)
+
+
+def _adapter():
+    try:
+        import wgpu
+        return wgpu.gpu.request_adapter_sync(power_preference="high-performance") is not None
+    except Exception:  # noqa: BLE001
+        return False
+
+
+@unittest.skipUnless(os.environ.get("HDFX_GPU_TESTS") == "1" and _adapter(), "GPU tests: set HDFX_GPU_TESTS=1")
+class Gpu(unittest.TestCase):
+    def render(self, R, lava, t=0.0, floor=None):
+        rng = np.random.default_rng(1)
+        flat = lambda *c: SimpleNamespace(mips=[np.full((8, 8, 4), c, np.uint8)], srgb=False, logical="")   # noqa: E731
+        rgba = lambda a: SimpleNamespace(mips=[a.astype(np.uint8)], srgb=False, logical="")   # noqa: E731
+        hot = np.dstack([np.full((8, 8), 255), rng.integers(0, 255, (8, 8)), np.zeros((8, 8)), np.full((8, 8), 200)])
+        tx = {"LavaFlowTexture": flat(255, 128, 0, 255)}
+        for s, alb in (("", rgba(hot)), ("2", flat(30, 0, 0, 0)), ("Top", flat(5, 5, 5, 0))):
+            tx.update({"AlbedoTexture" + s: alb, "NormalTexture" + s: flat(255, 128, 0, 128),
+                       "ORMTexture" + s: flat(255, 200, 0, 255 if not s else 0), "MaskTexture" + s: flat(100, 0, 0, 255)})
+        quad = np.array([[-20, 0, -20], [20, 0, -20], [20, 0, 20], [-20, 0, 20]], float)
+        up, tan = np.tile([0.0, 1, 0], (4, 1)), np.tile([1.0, 0, 0, 1], (4, 1))
+        tris = np.array([[0, 1, 2], [0, 2, 3]])
+        mesh = gr2.Mesh("lava", quad, up, tan, np.zeros((4, 2)), tris, {}, [])
+        prep = gpu.Prepared([], time=t)
+        part = SimpleNamespace(layers=[], name="lava")
+        R._prepare_draw(prep, part, mesh, tris, tx, {"lava": lava}, quad, up, tan, 1.0, "world")
+        if floor is not None:
+            m2 = gr2.Mesh("floor", quad, up, tan, np.zeros((4, 2)), tris, {}, [])
+            R._prepare_draw(prep, part, m2, tris, {"AlbedoTexture": flat(0, 0, 0, 255)}, {}, quad + [0, floor, 0], up, tan, 1.0, "world")
+        cam = camera.OrthoCamera(30, 45, 6.0)
+        light = gpu.Light(ambient=(0, 0, 0), key_col=(0, 0, 0), env_col=(0, 0, 0), floor_clip=0.0)
+        return R.render(prep, cam, (96, 64), (48, 32), light=light, linear=True)[24:40, 32:64, :3]
+
+    def test_flow_shore_and_msaa(self):
+        lava = dict(LAVA, layers=[dict(LAVA["layers"][0]), dict(LAYER, HeightBias=0.2, EmissiveIntensity=0.0),
+                                  dict(LAYER, HeightBias=0.0, EmissiveIntensity=0.0)])
+        for msaa in (1, 4):
+            with self.subTest(msaa=msaa):
+                R = gpu.Renderer(msaa=msaa)
+                a = self.render(R, lava)
+                self.assertGreater(a.mean(), 1.0)                                       # emissive, without any light
+                np.testing.assert_array_equal(a, self.render(R, lava))
+                self.assertGreater(np.abs(a - self.render(R, lava, t=1.0)).max(), 1.0)  # it flows
+                shore = self.render(R, lava, floor=-0.4)
+                self.assertLess(shore.mean(), 0.8 * a.mean())                           # dark crust over shallow ground
+
+
+if __name__ == "__main__":
+    unittest.main()

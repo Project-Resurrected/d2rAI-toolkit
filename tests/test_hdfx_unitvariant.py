@@ -149,13 +149,15 @@ class Layout(unittest.TestCase):
             name, typ = [x.strip() for x in line.rstrip(",").split(":", 1)]
             if name == "kt":
                 self.assertEqual(at, gpu.KT_AT)
+            if name == "px":
+                self.assertEqual(at, gpu.PX_AT)
             if typ.startswith("array<"):
                 inner, n = typ[6:-1].rsplit(",", 1)
                 at += size[inner.strip()] * int(n)
             else:
                 at += size[typ]
         self.assertLessEqual(at * 4, gpu.UBUF_BYTES)
-        self.assertEqual(gpu.KT_AT + uv.PACK_FLOATS, at)
+        self.assertEqual(gpu.KT_AT + uv.PACK_FLOATS, gpu.PX_AT)
 
 
 CACHE = Path((os.environ.get("HDFX_CASC_CACHE_ROOT") or "/nonexistent"))

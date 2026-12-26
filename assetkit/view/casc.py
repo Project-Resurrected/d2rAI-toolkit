@@ -12,7 +12,7 @@ Reading the storage. CascLib opens the storage's files read-only but WITHOUT wri
 FILE_SHARE_READ only), so a game or launcher that opened a data file for writing would fail while we hold it. A CascRoot
 therefore reads only while `lock_free()` says no run holds this game folder (its own slot lock), waits up to
 `wait_s` for it otherwise, and closes the storage whenever it finds the lock held. A missing file is remembered as
-missing for the life of the object.
+missing in the index too (one build's storage does not change).
 
 Nothing here knows a game folder, a lock or a library path: `opener(game_dir) -> storage` (with `.read(name) -> bytes`
 raising FileNotFoundError, and `.close()`), `lock_free()` and `build_of(game_dir)` come from the caller (the repository's
@@ -81,7 +81,9 @@ class CascRoot:
         if self._index is None:
             p = self.dir / "index.json"
             try:
-                self._index = json.loads(p.read_text(encoding="utf-8"))["files"]
+                d = json.loads(p.read_text(encoding="utf-8"))
+                self._index = d["files"]
+                self.missing |= set(d.get("missing") or ())
             except (OSError, ValueError, KeyError):
                 self._index = {}
                 if self.dir.is_dir():            # rebuild from what is on disk
@@ -97,7 +99,7 @@ class CascRoot:
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = self.dir / "index.json.part"
         tmp.write_text(json.dumps({"build": self.build, "game": self.game_dir, "cap_bytes": self.cap,
-                                   "files": self._index}, indent=0), encoding="utf-8")
+                                   "missing": sorted(self.missing), "files": self._index}, indent=0), encoding="utf-8")
         os.replace(tmp, self.dir / "index.json")
         self._dirty = 0
 
@@ -187,7 +189,12 @@ class CascRoot:
             return None
         data = self._read_casc(logical)
         if data is None:
-            self.missing.add(logical)
+            with _cache_lock(self.dir / "index.lock"):
+                self._index = None
+                self.index            # re-read: another process may have added entries
+                self.missing.add(logical)
+                self._dirty += 1
+                self.flush()
             self.stats["missing"] += 1
             return None
         if len(data) > self.cap:

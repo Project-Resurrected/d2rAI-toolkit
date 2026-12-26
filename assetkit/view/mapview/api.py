@@ -99,9 +99,13 @@ def _work_data(work):
 def render_hd(name: str, cells: str | None = None, scale: float = 1.0, layers: str | None = None, source: str = "auto",
               work: str | None = None, out: str | None = None, png: str | None = None, preset: str | None = None,
               roots=None, el=None, az=None, rig: str = "vis", ss: int = 1, rise: int | None = None,
-              grid: bool = False, log=None, _return_image=False, pass_name: str = "lit", player=None, msaa: int = 1) -> dict:
+              grid: bool = False, log=None, _return_image=False, pass_name: str = "lit", player=None, msaa: int = 1,
+              t: float = 0.0, clip: float | None = None, fps: float = 20.0, clip_format: str = "webp") -> dict:
     """pass_name: lit, albedo, normal, ... (hd.render); player: (cell x, y) of a player's light, else none;
-    msaa: 1 (default, no anti-aliasing, as the game draws) or 4."""
+    msaa: 1 (default, no anti-aliasing, as the game draws) or 4; t: the scene clock in seconds (lava flow); clip: also a
+    clip of this many seconds from t at the same camera, played at real speed (clip_format webp or mp4, beside the PNG)."""
+    if clip_format not in ("webp", "mp4"):
+        raise ValueError("clip format: webp or mp4")
     from . import hd
     src = open_map(name, source, work)
     fr = classic.frame_of(src, cells, scale, rise)
@@ -109,11 +113,20 @@ def render_hd(name: str, cells: str | None = None, scale: float = 1.0, layers: s
     if grid:
         lay.add("grid")
     img, info = hd.render(src, fr, lay, preset, roots, _work_data(work), el, az, rig, ss, log, pass_name=pass_name,
-                          player=player, msaa=msaa)
+                          player=player, msaa=msaa, t=t, frames=[t + i / fps for i in range(max(1, round(clip * fps)))] if clip else ())
+    shots = info.pop("frames", None)
     view = "" if el is None and az is None else "_el%g_az%g" % (el if el is not None else 30, az if az is not None else 45)
     p = Path(png) if png else out_dir(src, out) / ("hd_%s%s%s.png" % (tag_of(cells, scale), view, "_work" if work else ""))
     if work:
         info["work"] = work
+    if shots:
+        from .. import sheets
+        c = p.with_suffix("." + clip_format)
+        from assetkit import site
+        c = site.writable_path(c)
+        c.parent.mkdir(parents=True, exist_ok=True)
+        sheets.write_anim(shots, c, fps, (0, 0, 0))
+        info["clip"] = {"file": str(c), "seconds": len(shots) / fps, "fps": fps, "frames": len(shots)}
     info = save(img, info, p)
     if _return_image:
         return info, img

@@ -10,7 +10,8 @@ directly, largest mip first). Formats seen in D2R's own files:
              the normal map is DXT5nm, red 255, green = normal y, blue 0, alpha = normal x; the ORM map is red = occlusion,
              green = roughness, blue = metal (0), alpha 255. Earlier notes called 61 BC5; BC5 data under 61 decodes as a
              wrong normal (green 16 = a normal tilted by 60 degrees) and drew a whole body black)
-The other codes (65: 8 bits per pixel, probably BC7; 58: BC1) are not written here.
+  0x3a (58)  BC1, sRGB; 0x39 (57) BC1 read as linear (the flow maps of water and lava: red, green = 2 x - 1 direction)
+The other codes (65: 8 bits per pixel, probably BC7; 57, 58) are not written here.
 """
 import struct
 
@@ -135,7 +136,7 @@ def read_texture(path):
     return parse_texture(open(path, "rb").read())
 
 
-BCN = {FMT_BC3: 3, FMT_BC3_LIN: 3, 58: 1, 65: 7, FMT_BC4: 4}   # .texture format -> Pillow's BCn decoder number
+BCN = {FMT_BC3: 3, FMT_BC3_LIN: 3, 58: 1, 57: 1, 65: 7, FMT_BC4: 4}   # .texture format -> Pillow's BCn decoder number
 
 
 def decode(fmt: int, w: int, h: int, data: bytes) -> np.ndarray:

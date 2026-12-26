@@ -291,6 +291,26 @@ and biome. The entity pool and the JSON pool are fixed size (EntityPool and Json
 [d2r-93847-addresses.md](d2r-93847-addresses.md), build 93847: a preset over about 34k entities, or a generated
 preset JSON of tens of MB, ran them dry and crashed); if a level is clearly slower, merge entities or bake terrain.
 
+### Lava
+
+Read from `hd/shaders/ps_lava_p.bin` and `vs_lava_v.bin` (D3DDisassemble; CASC of build 95032). Technique `LavaMaterial`:
+`LavaConstants`, three `LavaLayerConstants` (base, 2, Top), and `LavaFlowTexture` plus Albedo / Normal / ORM / Mask for each.
+
+- The surface is flat: the vertex shader writes a constant frame (N up, T = -z). The model's UVs only look up the flow
+  map; every layer is sampled by world `xz x 0.04 x LavaFlowTextureScale x TextureScale`, at mip 0. One river model covers
+  a room (`act4/lava/act4_lava_river_flow/*`, 250 x 250 units, y = -2, pivot in the corner).
+- Flow map: `.texture` format 57 (BC1, linear), point-sampled, `(r, g) x 2 - 1` turned by `LavaFlowDirection` (radians). With
+  the stock 1.57 the lava moves along world `(x, z) = (1 - 2g, 2r - 1)`.
+- Motion: phase `p = fract(time x LavaFlowNormalSpeed x FlowSpeed + noise(xz / 10))`; two samples half a cycle apart, moved by
+  `flow x LavaFlowIntensity x FlowIntensity x p`, blended by `|1 - 2p|`. So a pattern moves
+  `FlowIntensity x LavaFlowNormalSpeed x FlowSpeed` units per second at a full flow vector (stock layers: 1.35, 0.79, 0.3).
+- Layers 2 and Top cover the one below by height blend: albedo alpha is the height, the cover is their mask at `NoiseScale`
+  plus `HeightBias`, softness `HeightBlendThreshold`.
+- Shore: with t = scene depth behind the lava - `Hard`, up to `Soft` units the cover grows by `Soft / t` and layers 2 and Top
+  flow slower by `t / Soft`. The crust along banks and around rocks comes from depth, not from vertex data.
+- Emissive = ORM **alpha** x `EmissiveIntensity` x `LavaEmissiveIntensity` x albedo (scene light, before the exposure): up to 325 x
+  albedo on the stock base layer, so its colour is decided by the post LUT and bloom.
+
 ### Override ops (fixing one generated map)
 
 A generated preset is wrong in places no general rule should fix (a prefab floating above the ground, a rock on open

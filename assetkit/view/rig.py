@@ -136,6 +136,8 @@ class Rig:
         B = self.bloom(c)
         straight = np.where(a > 1e-6, c / np.maximum(a, 1e-6), 0.0)
         du = np.clip(self.encode(straight + B), 0.0, 1.0)
+        if a.min() >= 1.0:              # opaque everywhere: no halo layer
+            return du, a
         dh = np.clip(self.encode(B), 0.0, 1.0)
         from .gpu import srgb_decode, srgb_encode
         lu, lh = srgb_decode(du), srgb_decode(dh)

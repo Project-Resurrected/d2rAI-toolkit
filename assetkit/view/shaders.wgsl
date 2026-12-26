@@ -50,6 +50,7 @@ struct U {
   // unit colour variant (view/unitvariant.py, lane r3-unitmat): [6k..6k+5] the ColorTransform of KTINT channel k (R, G, B),
   // [18] x: 1 on, y: mask floor (1 under a colour state)
   kt: array<vec4<f32>, 19>,
+  px: array<vec4<f32>, 64>,    // per light i: [2i] spot axis (travel direction), cos of its half angle; [2i+1] x: 1 - specular weight, y: 1 spot
 };
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -192,7 +193,11 @@ fn game_shade(n: vec3<f32>, v: vec3<f32>, wpos: vec3<f32>, alb: vec3<f32>, orm: 
     let pb = u.pts[2 * k + 1];
     let dv = pa.xyz - wpos;
     let d = max(length(dv), 1e-4);
-    direct = direct + pb.rgb * point_falloff(d, pa.w, pb.w) * g_light(n, v, dv / d, base, f0, a, ms, 1.0, 1.0)
+    let ax = u.px[2 * k];
+    let ex = u.px[2 * k + 1];
+    let ct = clamp((dot(ax.xyz, -dv / d) - ax.w) / max(1.0 - ax.w, 1e-4), 0.0, 1.0);
+    let cone = select(1.0, ct * ct, ex.y > 0.5);
+    direct = direct + pb.rgb * point_falloff(d, pa.w, pb.w) * cone * g_light(n, v, dv / d, base, f0, a, ms, 1.0, 1.0 - ex.x)
              * shd_local(pa.xyz, wpos, n, 1.0);
   }
   let x = 1.0 - nv;
@@ -271,6 +276,32 @@ fn kt_apply(c: vec3<f32>, mask: vec3<f32>) -> vec3<f32> {
   return c * rest + m.r * kt_one(c, 0) + m.g * kt_one(c, 6) + m.b * kt_one(c, 12);
 }
 
+// The lit model (above): what the light adds to a surface, before emissive and fog.
+fn lit_shade(n: vec3<f32>, v: vec3<f32>, wpos: vec3<f32>, alb: vec3<f32>, orm: vec4<f32>) -> vec3<f32> {
+  let ao = orm.r;
+  let rough = clamp(orm.g, 0.04, 1.0);
+  let metal = orm.b;
+  let l = normalize(u.key_dir.xyz);
+  let ksg = shd_global(wpos, n);
+  let nl = max(dot(n, l), 0.0) * shd_light(0, wpos, n, ksg) * ksg;
+  let f0 = mix(vec3<f32>(0.04), alb, metal);
+  var local = vec3<f32>(0.0);
+  let npt = i32(u.p2.x + 0.5);
+  for (var k = 0; k < npt; k = k + 1) {
+    let a = u.pts[2 * k];
+    let b = u.pts[2 * k + 1];
+    let dv = a.xyz - wpos;
+    let d = length(dv);
+    local = local + b.rgb * point_falloff(d, a.w, b.w) * max(dot(n, dv / max(d, 1e-4)), 0.0) * shd_local(a.xyz, wpos, n, 1.0);
+  }
+  let diffuse = alb * (1.0 - metal) * (u.ambient.rgb * ao + u.key_col.rgb * nl + local);
+  let spec_key = ggx(n, v, l, rough, f0) * u.key_col.rgb * u.p1.w * shd_light(0, wpos, n, ksg) * ksg;
+  let nv = max(dot(n, v), 0.0);
+  let fr = f0 + (max(vec3<f32>(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0);
+  let env = fr * u.env_col.rgb * ao;
+  return diffuse + spec_key + env;
+}
+
 @fragment
 fn fs_main(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   // every sample and derivative first: they need uniform control flow
@@ -311,30 +342,9 @@ fn fs_main(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     }
     return vec4<f32>(gc + emis_g, 1.0);
   }
-  let ao = orm.r;
-  let rough = clamp(orm.g, 0.04, 1.0);
-  let metal = orm.b;
-  let v = normalize(u.view_dir.xyz);
-  let l = normalize(u.key_dir.xyz);
-  let ksg = shd_global(i.wpos, n);
-  let nl = max(dot(n, l), 0.0) * shd_light(0, i.wpos, n, ksg) * ksg;
-  let f0 = mix(vec3<f32>(0.04), alb.rgb, metal);
-  var local = vec3<f32>(0.0);
-  let npt = i32(u.p2.x + 0.5);
-  for (var k = 0; k < npt; k = k + 1) {
-    let a = u.pts[2 * k];
-    let b = u.pts[2 * k + 1];
-    let dv = a.xyz - i.wpos;
-    let d = length(dv);
-    local = local + b.rgb * point_falloff(d, a.w, b.w) * max(dot(n, dv / max(d, 1e-4)), 0.0) * shd_local(a.xyz, i.wpos, n, 1.0);
-  }
-  let diffuse = alb.rgb * (1.0 - metal) * (u.ambient.rgb * ao + u.key_col.rgb * nl + local);
-  let spec_key = ggx(n, v, l, rough, f0) * u.key_col.rgb * u.p1.w * shd_light(0, i.wpos, n, ksg) * ksg;
-  let nv = max(dot(n, v), 0.0);
-  let fr = f0 + (max(vec3<f32>(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0);
-  let env = fr * u.env_col.rgb * ao;
+  let lit = lit_shade(n, normalize(u.view_dir.xyz), i.wpos, alb.rgb, orm);
   let emis = alb.rgb * emask * u.p2.y;
-  let col = (diffuse + spec_key + env + emis) * (1.0 - u.fog.w) + u.fog.rgb;
+  let col = (lit + emis) * (1.0 - u.fog.w) + u.fog.rgb;
   if (u.p2.z > 0.0) {                     // alpha-blended material (AlphaIntensity): premultiplied
     let a = clamp(alb.a * u.p2.z, 0.0, 1.0);
     return vec4<f32>(col * a, a);
@@ -382,6 +392,7 @@ fn fs_terrain(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
   if (pass_id == 1 || pass_id == 5) { return vec4<f32>(alb, 1.0); }
   let n = shading_normal(i, front, nm);
   if (pass_id == 2) { return vec4<f32>(n * 0.5 + vec3<f32>(0.5), 1.0); }
+  if (u.g0.x > 0.5) { return vec4<f32>(game_shade(n, normalize(u.view_dir.xyz), i.wpos, alb, vec4<f32>(orm.rg, 0.0, 1.0)), 1.0); }
   let ao = orm.r;
   let rough = clamp(orm.g, 0.04, 1.0);
   let v = normalize(u.view_dir.xyz);
@@ -415,4 +426,118 @@ fn fs_glow(i: VOut) -> @location(0) vec4<f32> {
   let c = textureSample(t_strip, samp, vec2<f32>(clamp(m, 0.002, 0.998), 0.5)).rgb;
   if (u.p1.z > 0.5 && i.wpos.y < 0.0) { discard; }
   return vec4<f32>(c * m * u.p0.y, 0.0);
+}
+
+// LavaMaterial: the game's ps_lava_p.bin / vs_lava_v.bin (build 95032), ported from the disassembly; every map is read at mip
+// 0 as there. mt (gpu.pack_lava): [0] time (s), scene depth span; [1] 0.04 x LavaFlowTextureScale, LavaFlowNormalSpeed,
+// LavaFlowNormalIntensity, LavaEmissiveIntensity; [2] LavaFlowIntensity x (cos, sin) of LavaFlowDirection, shoreline Hard and
+// Soft; per layer i (base, 2, Top): [3 + 3i] HeightBlendThreshold, NoiseScale, NoiseTilingOffset, HeightBias; [4 + 3i]
+// IsNoiseInverted, NormalIntensity, EmissiveIntensity, TextureScale; [5 + 3i] FlowIntensity, FlowSpeed.
+// The flow map's (r, g) x 2 - 1 turned by the direction moves each layer in two phases half a cycle apart, blended by
+// |1 - 2 phase|; the phase is t x speeds + simplex noise of xz / 10. Layers 2 and Top cover the one below by a height
+// blend (albedo alpha = height) of their noise. t = the scene depth behind the lava - Hard: up to Soft the layers flow
+// slower (x t / Soft) and their cover grows (x Soft / t): the crust at the shore. Emissive = ORM alpha x intensities x albedo.
+@group(0) @binding(11) var<uniform> mt: array<vec4<f32>, 12>;
+@group(0) @binding(12) var t_flow: texture_2d<f32>;
+@group(0) @binding(13) var t_valb: texture_2d_array<f32>;
+@group(0) @binding(14) var t_vnrm: texture_2d_array<f32>;
+@group(0) @binding(15) var t_vorm: texture_2d_array<f32>;
+@group(0) @binding(16) var t_vnoise: texture_2d_array<f32>;
+@group(0) @binding(17) var t_zs: texture_depth_2d;
+
+fn lv_perm(x: vec3<f32>) -> vec3<f32> {
+  let y = (x * 34.0 + 1.0) * x;
+  return y - floor(y * (1.0 / 289.0)) * 289.0;
+}
+
+// 2D simplex noise (Ashima / Gustavson, MIT), x 65 + 0.5, as ps_lava_p inlines it (fx.wgsl snoise_sum is the same sum)
+fn lv_noise(p: vec2<f32>) -> f32 {
+  let i0 = floor(p + dot(p, vec2<f32>(0.366025403)));
+  let x0 = p - i0 + dot(i0, vec2<f32>(0.211324865));
+  let o = select(vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0), x0.y >= x0.x);
+  let x1 = x0 + 0.211324865 - o;
+  let x2 = x0 - 0.577350269;
+  let i = i0 - floor(i0 * (1.0 / 289.0)) * 289.0;
+  let q = lv_perm(lv_perm(i.y + vec3<f32>(0.0, o.y, 1.0)) + i.x + vec3<f32>(0.0, o.x, 1.0));
+  var m = max(vec3<f32>(0.5) - vec3<f32>(dot(x0, x0), dot(x1, x1), dot(x2, x2)), vec3<f32>(0.0));
+  m = m * m;
+  m = m * m;
+  let x = 2.0 * fract(q * (1.0 / 41.0)) - 1.0;
+  let h = abs(x) - 0.5;
+  let a0 = x - floor(x + 0.5);
+  m = m * (1.79284291 - 0.85373472 * (a0 * a0 + h * h));
+  return 65.0 * dot(m, vec3<f32>(a0.x * x0.x + h.x * x0.y, a0.y * x1.x + h.y * x1.y, a0.z * x2.x + h.z * x2.y)) + 0.5;
+}
+
+struct Lava {
+  alb: vec4<f32>,          // a: height
+  orm: vec4<f32>,          // a: emissive
+  slope: vec2<f32>,        // the tangent-space normal's xy / z
+};
+
+fn lv_sample(i: i32, uv: vec2<f32>) -> Lava {
+  var o: Lava;
+  o.alb = textureSampleLevel(t_valb, samp, uv, i, 0.0);
+  o.orm = textureSampleLevel(t_vorm, samp, uv, i, 0.0);
+  let s = textureSampleLevel(t_vnrm, samp, uv, i, 0.0).ag * 2.0 - 1.0;
+  o.slope = s * mt[1].z * mt[4 + 3 * i].y / max(sqrt(1.0 - min(dot(s, s), 1.0)), 1e-4);
+  o.orm.a = o.orm.a * mt[4 + 3 * i].z;
+  return o;
+}
+
+fn lv_mix(a: Lava, b: Lava, k: f32) -> Lava {
+  return Lava(mix(a.alb, b.alb, k), mix(a.orm, b.orm, k), mix(a.slope, b.slope, k));
+}
+
+fn lv_layer(i: i32, xz: vec2<f32>, flow: vec2<f32>, phase: f32) -> Lava {
+  let p = fract(phase);
+  let s = mt[1].x * mt[4 + 3 * i].w;
+  return lv_mix(lv_sample(i, (xz - flow * p) * s), lv_sample(i, (xz - flow * fract(phase + 0.5) + 0.5) * s), abs(1.0 - 2.0 * p));
+}
+
+fn lv_cover(i: i32, uv: vec2<f32>) -> f32 {
+  let n = textureSampleLevel(t_vnoise, samp, uv * mt[3 + 3 * i].y + mt[3 + 3 * i].z, i, 0.0).r;
+  return clamp(select(n, 1.0 - n, mt[4 + 3 * i].x > 0.5) + mt[3 + 3 * i].w, 0.0, 1.0);
+}
+
+@fragment
+fn fs_lava(i: VOut) -> @location(0) vec4<f32> {
+  let dims = vec2<i32>(textureDimensions(t_flow));
+  let f = textureLoad(t_flow, clamp(vec2<i32>(i.uv * vec2<f32>(dims)), vec2<i32>(0), dims - 1), 0).rg * 2.0 - 1.0;
+  let flow = f.x * mt[2].xy + f.y * vec2<f32>(-mt[2].y, mt[2].x);
+  let zs = textureLoad(t_zs, vec2<i32>(i.clip.xy), 0);
+  let th = max(select((zs - i.clip.z) * mt[0].y, 1e4, zs >= 0.99999) - mt[2].z, 0.001);     // nothing behind: deep
+  let shore = min(th / mt[2].w, 1.0);
+  let xz = i.wpos.xz;
+  let uv = xz * mt[1].x;
+  let nse = lv_noise(xz * 0.1);
+  let t = mt[0].x * mt[1].y;
+  var c = lv_layer(0, xz, flow * mt[5].x, nse + t * mt[5].y);
+  for (var k = 1; k < 3; k = k + 1) {
+    let m = mt[5 + 3 * k];
+    let b = lv_layer(k, xz, flow * (m.x * shore), nse + t * m.y);
+    let edge = lv_cover(k, uv - flow * mt[1].x * (m.x * mt[1].y * m.y * step(th, mt[2].w)));
+    let w = lv_cover(k, uv) * max(mt[2].w / th * step(0.5, edge), 1.0);
+    let hb = mt[3 + 3 * k].x;
+    let ha = c.alb.a + hb;
+    let hl = b.alb.a + hb;
+    let top = max(ha * (1.0 - w), hl * w) - hb;
+    let wa = max(ha * (1.0 - w) - top, 0.0);
+    let wb = max(hl * w - top, 0.0);
+    c = lv_mix(c, b, wb / max(wa + wb, 1e-6));
+  }
+  let pass_id = i32(u.p0.x + 0.5);
+  if (pass_id == 11) { return vec4<f32>(vec3<f32>(clamp(i.wpos.y / 20.0, 0.0, 1.0)), 1.0); }
+  if (pass_id == 1 || pass_id == 5) { return vec4<f32>(c.alb.rgb, 1.0); }
+  if (pass_id == 3) {
+    return vec4<f32>(vec3<f32>(clamp((dot(i.wpos, u.view_dir.xyz) - u.p1.x) / max(u.p1.y - u.p1.x, 1e-6), 0.0, 1.0)), 1.0);
+  }
+  // vs_lava_v's constant frame: T (0, 0, -1), N (0, 1, 0); the PS takes B = T x N = (1, 0, 0)
+  let n = normalize(vec3<f32>(c.slope.y, 1.0, -c.slope.x));
+  if (pass_id == 2) { return vec4<f32>(n * 0.5 + vec3<f32>(0.5), 1.0); }
+  let orm = vec4<f32>(c.orm.rg, 0.0, 1.0);
+  let v = normalize(u.view_dir.xyz);
+  var lit: vec3<f32>;
+  if (u.g0.x > 0.5) { lit = game_shade(n, v, i.wpos, c.alb.rgb, orm); } else { lit = lit_shade(n, v, i.wpos, c.alb.rgb, orm); }
+  return vec4<f32>((lit + c.alb.rgb * c.orm.a * mt[1].w) * (1.0 - u.fog.w) + u.fog.rgb, 1.0);
 }

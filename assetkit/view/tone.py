@@ -238,41 +238,46 @@ def r11g11b10(x):
     out = np.empty_like(x)
     for k, mb in enumerate((6, 6, 5)):
         c = x[..., k]
-        e = np.floor(np.log2(np.maximum(c, 2.0 ** -14)))
-        q = 2.0 ** (e - mb)
+        e = np.frexp(np.maximum(c, 2.0 ** -14))[1] - 1
+        q = np.ldexp(np.float32(1.0), e - mb)
         out[..., k] = np.where(c < 2.0 ** -14, np.floor(c / 2.0 ** -20) * 2.0 ** -20, np.floor(c / q) * q)
     return np.minimum(out, 65024.0).astype(np.float32)
 
 
-def _sample(img, u, v):
-    """Bilinear sample of img (h, w, 3) at normalised uv arrays (clamp to edge), as a texture unit does."""
-    from scipy.ndimage import map_coordinates
-    h, w = img.shape[:2]
-    y = np.clip(v * h - 0.5, 0.0, h - 1.0)
-    x = np.clip(u * w - 0.5, 0.0, w - 1.0)
-    return np.stack([map_coordinates(img[..., k], [y, x], order=1, mode="nearest") for k in range(img.shape[2])], -1)
+def _taps(n_out: int, n: int, taps):
+    """Sparse (n_out, n): along one axis, the weighted sum of bilinear taps (clamp to edge) at the texel offsets of
+    `taps` [(offset, weight)] around each output pixel's centre."""
+    from scipy.sparse import csr_matrix
+    c = (np.arange(n_out) + 0.5) / n_out * n - 0.5
+    row = np.arange(n_out)
+    rows, cols, vals = [], [], []
+    for d, wt in taps:
+        x = np.clip(c + d, 0.0, n - 1.0)
+        i = np.minimum(x.astype(int), max(n - 2, 0))
+        for j, f in ((i, 1.0 - (x - i)), (np.minimum(i + 1, n - 1), x - i)):
+            rows.append(row), cols.append(j), vals.append(wt * f)
+    return csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), (n_out, n), np.float32)
 
 
-def _grid(w, h):
-    return np.meshgrid((np.arange(w) + 0.5) / w, (np.arange(h) + 0.5) / h)
+def _sep(img, Y, X):
+    """Y @ img @ X^T per channel."""
+    h, w, c = img.shape
+    a = (Y @ img.reshape(h, w * c)).reshape(-1, w, c).transpose(1, 0, 2)
+    return (X @ a.reshape(w, -1)).reshape(-1, a.shape[1], c).transpose(1, 0, 2)
 
 
 def _down9(src):
     h, w = src.shape[:2]
-    ow, oh = max(1, w // 2), max(1, h // 2)
-    u, v = _grid(ow, oh)
-    tx, ty = 1.0 / w, 1.0 / h
-    taps = [(0, 0, 0.25), (0, -1.75, 0.125), (0, 1.75, 0.125), (-1.75, 0, 0.125), (1.75, 0, 0.125),
-            (-1.675, -1.675, 0.0625), (1.675, -1.675, 0.0625), (-1.675, 1.675, 0.0625), (1.675, 1.675, 0.0625)]
-    return sum(wt * _sample(src, u + dx * tx, v + dy * ty) for dx, dy, wt in taps)
+    oh, ow = max(1, h // 2), max(1, w // 2)
+    one, far, dia = [(0.0, 1.0)], [(-1.75, 0.125), (1.75, 0.125)], [(-1.675, 0.25), (1.675, 0.25)]
+    return (_sep(src, _taps(oh, h, one), _taps(ow, w, [(0.0, 0.25)] + far)) + _sep(src, _taps(oh, h, far), _taps(ow, w, one))
+            + _sep(src, _taps(oh, h, dia), _taps(ow, w, dia)))
 
 
 def _tent(src, w, h):
     sh, sw = src.shape[:2]
-    u, v = _grid(w, h)
-    tx, ty = 1.0 / sw, 1.0 / sh
-    W = (0.25, 0.5, 0.25)
-    return sum(W[i + 1] * W[j + 1] * _sample(src, u + i * tx, v + j * ty) for i in (-1, 0, 1) for j in (-1, 0, 1))
+    W = [(-1.0, 0.25), (0.0, 0.5), (1.0, 0.25)]
+    return _sep(src, _taps(h, sh, W), _taps(w, sw, W))
 
 
 def game_bloom(v, cutoff: float = 1.0, intensity: float = 1.0, levels: int = BLOOM_LEVELS, store=r11g11b10):

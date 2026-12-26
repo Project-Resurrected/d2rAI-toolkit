@@ -80,11 +80,12 @@ class Light:
 
 TEX_CACHE_BYTES = 3 << 29   # the texture cache's source arrays (and their GPU copies) before it is emptied
 MAX_POINTS = 32
-UBUF_BYTES = 1904       # 1600 + the unit variant block (KT_AT)
+UBUF_BYTES = 2928       # 1600 + the unit variant block (KT_AT) + the point lights' cones and specular weights (PX_AT)
 FOG_AT = 304            # floats: fog rgb x f, f; then p3 (terrain map corner, size), p4 (layer repeat, layers, sharpness)
 GAME_AT = 316           # floats: g0..g3, sh[9], gd[8] (the game unit light, shaders.wgsl), 84 floats
 MAX_GAME_DIRS = 4
 KT_AT = 400             # floats: the unit variant's 3 KTINT transforms (72) + (on, mask floor) (unitvariant.Choice.pack)
+PX_AT = 476             # floats: per point light (spot axis, cos of the half angle), (1 - specular weight, spot, 0, 0)
 
 
 def pack_game(g: dict) -> np.ndarray:
@@ -145,6 +146,17 @@ def pack_points(points) -> np.ndarray:
     return u
 
 
+def pack_point_extras(points) -> np.ndarray:
+    """The px block: each light's spot cone ("spot": shadow.spot_from_preset's) and specular weight ("specular"); 0 = a plain light."""
+    u = np.zeros((2 * MAX_POINTS, 4), np.float32)
+    for i, p in enumerate(list(points)[:MAX_POINTS]):
+        if p.get("spot"):
+            u[2 * i] = (*p["spot"]["dir"], p["spot"]["cone"])
+            u[2 * i + 1, 1] = 1.0
+        u[2 * i + 1, 0] = 1.0 - float(p.get("specular", 1.0))
+    return u.ravel()
+
+
 def pick_points(points, centre, rad):
     """At most MAX_POINTS of `points` for a draw whose world bounds are the sphere (centre, rad): every directional term,
     then the local lights that reach the sphere, nearest first. A scene may hold any number of lights this way."""
@@ -161,6 +173,40 @@ def pick_points(points, centre, rad):
             loc.append((d - float(p["radius"]), p))
     loc.sort(key=lambda t: t[0])
     return (out + [p for _d, p in loc])[:MAX_POINTS]
+
+
+LAVA_FLOATS = 48        # 12 vec4: shaders.wgsl `mt`
+LAVA_MAPS = (("AlbedoTexture", True), ("NormalTexture", False), ("ORMTexture", False), ("MaskTexture", False))
+
+
+def pack_lava(m: dict, t: float = 0.0, depth_span: float = 1.0) -> np.ndarray:
+    """fs_lava's uniforms from gr2's "lava" params, as ps_lava_p reads cb4: (time s, scene depth span), the constants, then
+    three registers per layer (base, 2, Top). LavaFlowDirection is an angle in radians."""
+    u = np.zeros((LAVA_FLOATS // 4, 4), np.float32)
+    g = lambda k, d=0.0: float(m.get(k, d))   # noqa: E731
+    a, k = g("LavaFlowDirection"), g("LavaFlowIntensity", 1.0)
+    u[0] = (t, depth_span, 0.0, 0.0)
+    u[1] = (0.04 * g("LavaFlowTextureScale", 1.0), g("LavaFlowNormalSpeed"), g("LavaFlowNormalIntensity", 1.0),
+            g("LavaEmissiveIntensity", 1.0))
+    u[2] = (k * np.cos(a), k * np.sin(a), g("LavaShorelineThresholdHard"), max(g("LavaShorelineThresholdSoft"), 1e-4))
+    for i, L in enumerate((m.get("layers") or [])[:3]):
+        u[3 + 3 * i] = [L.get(x, 0.0) for x in ("HeightBlendThreshold", "NoiseScale", "NoiseTilingOffset", "HeightBias")]
+        u[4 + 3 * i] = [L.get(x, 0.0) for x in ("IsNoiseInverted", "NormalIntensity", "EmissiveIntensity", "TextureScale")]
+        u[5 + 3 * i, :2] = [L.get(x, 0.0) for x in ("FlowIntensity", "FlowSpeed")]
+    return u.ravel()
+
+
+def same_size(chains: list) -> list:
+    """Mip chains cut to the smallest one's size, for a texture array (a chain that lacks that size is resized)."""
+    h, w = min((c[0].shape[:2] for c in chains), key=lambda s: s[0] * s[1])
+    out = []
+    for c in chains:
+        cut = next((c[i:] for i, m in enumerate(c) if m.shape[:2] == (h, w)), None)
+        if cut is None:
+            from PIL import Image
+            cut = [np.asarray(Image.fromarray(np.ascontiguousarray(c[0])).resize((w, h), Image.BILINEAR))]
+        out.append(cut)
+    return out
 
 
 def srgb_encode(x: np.ndarray) -> np.ndarray:
@@ -229,6 +275,7 @@ class Draw:
     emissive: float = 0.0                               # EmissiveIntensity: albedo x (1 - ORM a) x this, added
     terrain: dict | None = None                         # splat ground: {"p3": (x, z, w, h), "p4": (repeat, layers, sharp)}
     variant: np.ndarray | None = None                   # unitvariant.Choice.pack(): KTINT recolour of the albedo (r3-unitmat)
+    lava: dict | None = None                            # LavaMaterial (fs_lava): {"params", "ubuf", "entries" (its textures)}
 
 
 @dataclass
@@ -240,6 +287,9 @@ class Prepared:
     # the scene depth only, so effect draws are hidden by it and read it (soft particles, water thickness); no colour,
     # no directional shadow, no aura stencil (they cast into the shadowed point's cube: lane r5-playerlight)
     occluders: list = field(default_factory=list)
+    time: float = 0.0           # scene clock in seconds (the game's cb10[2].w): what LavaMaterial draws flow by
+    still: bool = False         # only `time` changes between renders (a clip): the draws' uniforms and depth range are kept
+    kept: dict = field(default_factory=dict)
 
     def select(self, hide=()) -> "Prepared":
         """Layer toggles: a copy without what `hide` names. Each entry is `mesh:<name>`, `part:<name>`,
@@ -267,8 +317,8 @@ class Prepared:
             keep = [(lb, nm) for lb, nm in zip(d.layers, names) if not hit("layer", nm)]
             out.append(Draw(d.vbuf, d.count, d.ubuf, d.bind, [lb for lb, _n in keep], d.alpha_cut, d.world, d.uv_tris,
                             d.name, d.part, d.material, [n for _l, n in keep], d.hidden_body or "body" in hide,
-                            d.light_class, d.blend, d.emissive, d.terrain, d.variant))
-        return Prepared(out, self.notes + ["hidden: %s" % ", ".join(hide)], self.pose, self.occluders)
+                            d.light_class, d.blend, d.emissive, d.terrain, d.variant, d.lava))
+        return Prepared(out, self.notes + ["hidden: %s" % ", ".join(hide)], self.pose, self.occluders, self.time)
 
 
 def _material_draws(part, mi, m) -> list:
@@ -283,7 +333,7 @@ def _material_draws(part, mi, m) -> list:
     gs = part.draw_groups(mi)
     if len(gs) == 1 and gs[0][1] >= len(m.tris):
         return [(0, len(m.tris), gs[0][2], gs[0][3])]
-    sig = {(tuple(sorted((u, id(t)) for u, t in tx.items())), tuple(sorted(prm.items()))) for _f, _c, tx, prm in gs}
+    sig = {(tuple(sorted((u, id(t)) for u, t in tx.items())), repr(sorted(prm.items()))) for _f, _c, tx, prm in gs}
     if len(sig) == 1:
         return [(0, len(m.tris), gs[0][2], gs[0][3])]
     return [(f, c, tx, prm) for f, c, tx, prm in gs if c > 0]
@@ -310,7 +360,10 @@ class Renderer:
         self.device = self.adapter.request_device_sync(required_limits={"max-texture-dimension-2d": self.max_tex})
         self.msaa = int(msaa)
         from . import shadow as _shadow
-        mod = self.device.create_shader_module(code=_shadow.patch(SHADER.read_text(encoding="utf-8")))
+        code = _shadow.patch(SHADER.read_text(encoding="utf-8"))
+        if self.msaa > 1:
+            code = code.replace("t_zs: texture_depth_2d", "t_zs: texture_depth_multisampled_2d")
+        mod = self.device.create_shader_module(code=code)
         T = wgpu.ShaderStage
         tex = {"sample_type": "float", "view_dimension": "2d"}
         self.bgl = self.device.create_bind_group_layout(entries=[
@@ -361,6 +414,21 @@ class Renderer:
             depth_stencil={"format": "depth32float", "depth_write_enabled": True, "depth_compare": "less"},
             multisample={"count": self.msaa},
             fragment={"module": mod, "entry_point": "fs_terrain", "targets": [{"format": "rgba16float"}]})
+        self.bgl_l = self.device.create_bind_group_layout(entries=[
+            {"binding": 0, "visibility": T.VERTEX | T.FRAGMENT, "buffer": {"type": "uniform"}},
+            {"binding": 1, "visibility": T.FRAGMENT, "sampler": {"type": "filtering"}},
+            {"binding": 11, "visibility": T.FRAGMENT, "buffer": {"type": "uniform"}},
+            {"binding": 12, "visibility": T.FRAGMENT, "texture": tex},
+            *[{"binding": b, "visibility": T.FRAGMENT, "texture": arr} for b in range(13, 17)],
+            {"binding": 17, "visibility": T.FRAGMENT, "texture": {"sample_type": "depth", "view_dimension": "2d",
+                                                                  "multisampled": self.msaa > 1}}])
+        self.p_lava = self.device.create_render_pipeline(
+            layout=self.device.create_pipeline_layout(bind_group_layouts=[self.bgl_l, self.shadow.bgl]),
+            vertex={"module": mod, "entry_point": "vs", "buffers": vb},
+            primitive={"topology": "triangle-list", "cull_mode": "none"},
+            depth_stencil={"format": "depth32float", "depth_write_enabled": True, "depth_compare": "less"},
+            multisample={"count": self.msaa},
+            fragment={"module": mod, "entry_point": "fs_lava", "targets": [{"format": "rgba16float"}]})
         self.clamp_sampler = self.device.create_sampler(address_mode_u="clamp-to-edge", address_mode_v="clamp-to-edge",
                                                         mag_filter="linear", min_filter="linear", mipmap_filter="linear")
         self.sampler = self.device.create_sampler(address_mode_u="repeat", address_mode_v="repeat", mag_filter="linear",
@@ -430,7 +498,7 @@ class Renderer:
     def default(self, kind):
         if kind not in self._defaults:
             px = {"alb": (255, 255, 255, 255), "nrm": (255, 128, 0, 128), "orm": (255, 255, 0, 0), "mask": (0, 0, 0, 255),
-                  "strip": (255, 255, 255, 255)}[kind]
+                  "strip": (255, 255, 255, 255), "flow": (128, 128, 0, 255)}[kind]
             self._defaults[kind] = self.texture([np.full((4, 4, 4), px, np.uint8)], srgb=kind in ("alb", "strip"))
         return self._defaults[kind]
 
@@ -552,7 +620,47 @@ class Renderer:
         prep.draws.append(Draw(vbuf, n, ub, bind, layers, float(prm.get("alpha_cut", 0.0)), Pw[tris], uvt,
                                m.name, part.name,
                                tx["AlbedoTexture"].logical if "AlbedoTexture" in tx else "", lnames,
-                               light_class=light_class, blend=float(prm.get("blend", 0.0)), emissive=emis, variant=kt))
+                               light_class=light_class, blend=float(prm.get("blend", 0.0)), emissive=emis, variant=kt,
+                               lava=self._lava(tx, prm["lava"]) if prm.get("lava") else None))
+
+    def _lava(self, tx, params) -> dict:
+        """The LavaMaterial part of a Draw: its uniform buffer and textures (three layers per map, as the game's arrays)."""
+        arrs = []
+        for usage, srgb in LAVA_MAPS:
+            chains = [tx[usage + s].mips if usage + s in tx else None for s in ("", "2", "Top")]
+            if None in chains:
+                raise ValueError("LavaMaterial without its %s maps" % usage)
+            key = (tuple(id(c[0]) for c in chains), "array")
+            if key not in self._tex:
+                self._tex[key] = (chains, self.texture_array(same_size(chains), srgb=srgb))
+            arrs.append(self._tex[key][1])
+        flow = self.texture(tx["LavaFlowTexture"].mips) if "LavaFlowTexture" in tx else self.default("flow")
+        ub = self.device.create_buffer(size=LAVA_FLOATS * 4,
+                                       usage=self.wgpu.BufferUsage.UNIFORM | self.wgpu.BufferUsage.COPY_DST)
+        return {"params": params, "ubuf": ub, "entries": [
+            {"binding": 1, "resource": self.sampler}, {"binding": 11, "resource": {"buffer": ub, "offset": 0, "size": ub.size}},
+            {"binding": 12, "resource": flow}, *[{"binding": 13 + i, "resource": a} for i, a in enumerate(arrs)]]}
+
+    def _lava_pass(self, enc, draws, col, res, dep, w, h, t, span):
+        """The lava draws over the opaque scene, reading a copy of its depth (the shoreline)."""
+        z = self.device.create_texture(size=(w, h, 1), format="depth32float", sample_count=self.msaa,
+                                       usage=self.wgpu.TextureUsage.TEXTURE_BINDING | self.wgpu.TextureUsage.COPY_DST
+                                       | self.wgpu.TextureUsage.RENDER_ATTACHMENT)      # WebGPU: every multisampled texture
+        enc.copy_texture_to_texture({"texture": dep}, {"texture": z}, (w, h, 1))
+        zv = z.create_view()
+        rp = enc.begin_render_pass(color_attachments=[color_attachment(col, res, "load", "store")],
+                                   depth_stencil_attachment={"view": dep.create_view(), "depth_load_op": "load",
+                                                             "depth_store_op": "store"})
+        rp.set_pipeline(self.p_lava)
+        rp.set_bind_group(1, self.shadow.bind)
+        for dr in draws:
+            self.device.queue.write_buffer(dr.lava["ubuf"], 0, pack_lava(dr.lava["params"], t, span).tobytes())
+            rp.set_bind_group(0, self.device.create_bind_group(layout=self.bgl_l, entries=[
+                {"binding": 0, "resource": {"buffer": dr.ubuf, "offset": 0, "size": dr.ubuf.size}}, *dr.lava["entries"],
+                {"binding": 17, "resource": zv}]))
+            rp.set_vertex_buffer(0, dr.vbuf)
+            rp.draw(dr.count)
+        rp.end()
 
     def _prepare_card(self, unit, cam, prep):
         c = unit.card
@@ -581,13 +689,21 @@ class Renderer:
             col = res if self.msaa == 1 else self.device.create_texture(   # msaa 1: drawn in place, nothing to resolve
                 size=(w, h, 1), format="rgba16float", sample_count=self.msaa, usage=U.RENDER_ATTACHMENT)
             dep = self.device.create_texture(size=(w, h, 1), format="depth32float", sample_count=self.msaa,
-                                             usage=U.RENDER_ATTACHMENT | (U.TEXTURE_BINDING if sampled_depth else 0))
+                                             usage=U.RENDER_ATTACHMENT | U.COPY_SRC | (U.TEXTURE_BINDING if sampled_depth else 0))
             if len(self._targets) > 4:
                 self._targets.clear()
             self._targets[key] = (col, res, dep)
         return self._targets[key]
 
     def depth_range(self, prep, cam, overlay=None):
+        key = (cam.el, cam.az, len(prep.draws))
+        if prep.still and overlay is None:
+            if prep.kept.get("range", (None,))[0] != key:
+                prep.kept["range"] = (key, self._depth_range(prep, cam))
+            return prep.kept["range"][1]
+        return self._depth_range(prep, cam, overlay)
+
+    def _depth_range(self, prep, cam, overlay=None):
         pts = [cam.depth(dr.world.reshape(-1, 3)) for dr in list(prep.draws) + list(getattr(prep, "occluders", []))]
         if overlay is not None:
             pts.append(cam.depth(np.asarray(overlay.points(), float).reshape(-1, 3)))
@@ -619,7 +735,11 @@ class Renderer:
         lights = {}
         many = {}
         occ = list(getattr(prep, "occluders", None) or [])
-        for dr in list(prep.draws) + occ:
+        same = (M.tobytes(), pass_name, len(prep.draws), light)
+        fresh = not (prep.still and prep.kept.get("uniforms") and prep.kept["uniforms"][:3] == same[:3]
+                     and prep.kept["uniforms"][3] is light)
+        prep.kept["uniforms"] = same
+        for dr in (list(prep.draws) + occ if fresh else ()):
             body_pid = PASSES["glow"] if dr.hidden_body and pid in (0, 5) else pid
             if dr.light_class not in lights:
                 lc0 = light.for_class(dr.light_class)
@@ -639,7 +759,10 @@ class Renderer:
             if many[dr.light_class]:
                 W3 = dr.world.reshape(-1, 3)
                 lo, hi = W3.min(0), W3.max(0)
-                packed = pack_points(pick_points(pts, (lo + hi) / 2.0, float(np.linalg.norm(hi - lo)) / 2.0))
+                pts = pick_points(pts, (lo + hi) / 2.0, float(np.linalg.norm(hi - lo)) / 2.0)
+                packed = pack_points(pts)
+            # with shadow maps on, shd_local applies the cones (its records), so only the specular weights go here
+            extras = pack_point_extras([{k: v for k, v in p.items() if k != "spot"} for p in pts] if sh_ds is not None else pts)
             for ub, cut, p in [(dr.ubuf, dr.alpha_cut, body_pid)] + [(lay[0], dr.alpha_cut, pid) for lay in dr.layers]:
                 u = np.zeros(UBUF_BYTES // 4, np.float32)
                 u[0:16] = M.T.ravel()
@@ -656,7 +779,8 @@ class Renderer:
                 u[46] = dr.blend
                 fr, fg, fb, ff = (tuple(lc.fog) + (0.0, 0.0, 0.0, 0.0))[:4]
                 u[FOG_AT:FOG_AT + 4] = (fr * ff, fg * ff, fb * ff, ff)
-                if lc.game and not dr.terrain:
+                u[PX_AT:PX_AT + len(extras)] = extras
+                if lc.game:
                     u[GAME_AT:GAME_AT + 84] = pack_game(lc.game)
                     if sh_ds is not None:            # real shadow maps replace the rig's one-number stand-in
                         u[GAME_AT + 11] = sh_ds
@@ -668,7 +792,8 @@ class Renderer:
                 self.device.queue.write_buffer(ub, 0, u.tobytes())
         enc = self.device.create_command_encoder()
         self.shadow.encode(enc, prep, light, overlay)    # the casters into the slices (or 'off')
-        keep = "store" if overlay is not None else "discard"
+        lava = [dr for dr in prep.draws if dr.lava]
+        keep = "store" if overlay is not None or lava else "discard"
         rp = enc.begin_render_pass(
             color_attachments=[color_attachment(col, res, "clear", keep)],
             depth_stencil_attachment={"view": dep.create_view(), "depth_load_op": "clear", "depth_store_op": keep,
@@ -684,7 +809,7 @@ class Renderer:
         rp.set_pipeline(self.p_main)
         rp.set_bind_group(1, self.shadow.bind)
         for dr in prep.draws:
-            if dr.terrain or dr.blend > 0.0 or getattr(dr, "cast_only", False):   # cast_only: shadow maps only
+            if dr.terrain or dr.lava or dr.blend > 0.0 or getattr(dr, "cast_only", False):   # cast_only: shadow maps only
                 continue
             rp.set_bind_group(0, dr.bind)
             rp.set_vertex_buffer(0, dr.vbuf)
@@ -698,6 +823,13 @@ class Renderer:
                 rp.draw(dr.count)
         if ao is not None:
             self._ao_multiply(rp, ao, wp, h)
+        if lava:
+            rp.end()
+            self._lava_pass(enc, lava, col, res, dep, wp, h, prep.time, dmax - dmin)
+            keep = "store" if overlay is not None else "discard"
+            rp = enc.begin_render_pass(color_attachments=[color_attachment(col, res, "load", keep)],
+                                       depth_stencil_attachment={"view": dep.create_view(), "depth_load_op": "load",
+                                                                 "depth_store_op": keep})
         bl = [dr for dr in prep.draws if dr.blend > 0.0 and not dr.terrain and not getattr(dr, "cast_only", False)]
         if bl:                                  # back to front (camera.depth grows towards the camera)
             dk = [float(cam.depth(dr.world.reshape(-1, 3)).mean()) for dr in bl]

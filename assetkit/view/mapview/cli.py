@@ -82,6 +82,10 @@ def _hd_args(h):
     h.add_argument("--rig", default="vis", help="vis (the map biome's own vis file, default), game, default, vis:<file> or a rig JSON")
     h.add_argument("--ss", type=int, default=1)
     h.add_argument("--msaa", type=int, default=1, choices=(1, 4), help="anti-aliasing samples (default 1: off, as the game draws)")
+    h.add_argument("--time", type=float, default=0.0, help="scene clock in seconds (lava flow)")
+    h.add_argument("--clip", type=float, default=None, help="also write a clip of this many seconds from --time, real speed")
+    h.add_argument("--fps", type=float, default=20.0)
+    h.add_argument("--clip-format", default="webp", choices=("webp", "mp4"))
     h.add_argument("--grid", action="store_true", help="draw the cell grid over the HD image")
 
 
@@ -105,7 +109,8 @@ def main(argv=None) -> int:
         fn = api.render_hd if a.cmd == "hd" else api.render_sheet
         kw = dict(cells=a.cells, scale=_default_scale(a), layers=a.layers, source=a.source, work=a.work, out=a.out,
                   png=a.png, preset=a.preset, roots=a.root or None, el=a.el, az=a.az, rig=a.rig, ss=a.ss,
-                  rise=a.rise, grid=a.grid, msaa=a.msaa, log=log)
+                  rise=a.rise, grid=a.grid, msaa=a.msaa, t=a.time, clip=a.clip, fps=a.fps, clip_format=a.clip_format,
+                  log=log)
         if a.cmd == "sheet":
             kw["classic_layers"] = a.classic_layers
         r = fn(a.map, **kw)

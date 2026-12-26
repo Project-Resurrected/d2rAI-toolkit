@@ -3,11 +3,11 @@
 * Objects (`.ds1` type 2): (act, id) -> ObjPreset ObjectClass -> objects.txt row -> D2R's `data/hd/objects/objects.json`
   (its keys follow objects.txt's rows in order: row 37 TikiTorch1 = "tiki_torch_1") -> `data/hd/objects/<asset_path>/
   <key>.json`, drawn in its rest pose at sub-tile (x, y) x 2 world units, turned by the unit's rotationOverride. Units
-  whose effects (dependencies.particles) look like fire also get a fire card and a light (below).
+  whose effects (dependencies.particles) look like fire also get a fire card (below).
 * Effects (VfxDefinitionComponent): particle systems are not simulated. Fire-like ones (file name with fire, flame, torch,
-  candle, brazier, bonfire, ember, lava) are drawn as an emissive, alpha-blended flame card facing the camera and carry a
-  warm point light (FIRE_KINDS: size, radius, power; calibrated against game captures, knowledge/hd-viewer.md). Others (dust,
-  fog, leaves, sparkles) are counted, not drawn.
+  candle, brazier, bonfire, ember) are drawn as an emissive, alpha-blended flame card facing the camera
+  (FIRE_KINDS: size). Others (dust, fog, leaves, sparkles) are counted, not drawn. Every effect gives the lights of its own
+  light renderers (effect_lights).
 * Monsters and NPCs (`.ds1` type 1) are not drawn in HD (the classic overlay marks them).
 """
 from __future__ import annotations
@@ -18,15 +18,8 @@ import re
 
 import numpy as np
 
-# kind: (card width, card height, light radius, light power, light height) in world units / preset power units
-FIRE_KINDS = {
-    "candle": (1.0, 1.6, 14.0, 160.0, 2.0),
-    "torch": (2.2, 3.4, 26.0, 700.0, 6.0),
-    "brazier": (2.6, 3.6, 30.0, 900.0, 5.0),
-    "fire": (3.6, 5.0, 34.0, 1000.0, 4.0),
-}
-FIRE_RE = re.compile(r"(candle|torch|brazier|bonfire|fire|flame|ember|lava)", re.I)
-FIRE_RGB = (1.0, 0.56, 0.18)
+FIRE_KINDS = {"candle": (1.0, 1.6), "torch": (2.2, 3.4), "brazier": (2.6, 3.6), "fire": (3.6, 5.0)}   # card width, height
+FIRE_RE = re.compile(r"(candle|torch|brazier|bonfire|fire|flame|ember)", re.I)
 EMISSIVE = 30.0              # flame cards: emissive x the albedo (exposure 0.073 brings it near 2)
 
 
@@ -81,10 +74,13 @@ def fire_card(name, pos, kind, cam):
     return S.Unit(name, [S.Part(name, "mapview:flame", [mesh], None, {"AlbedoTexture": flame_texture()})])
 
 
-def fire_light(name, pos, kind):
-    _w, _h, rad, power, hgt = FIRE_KINDS[kind]
-    return {"name": name, "pos": (float(pos[0]), float(pos[1]) + hgt * 0.5, float(pos[2])), "radius": rad, "atten": 2.0,
-            "color": [power * c for c in FIRE_RGB], "fire": kind}
+def effect_lights(fs, path: str, M, cache: dict) -> list:
+    """The lights of a placed effect in the game's form (fx/scene_inputs.vfx_lights: its own light renderers), run once per
+    effect file at the origin and moved to `M`."""
+    from ...fx import scene_inputs
+    if path not in cache:
+        cache[path] = scene_inputs.vfx_lights(fs, path, np.eye(4)) if fs.exists(path) else []
+    return [dict(x, pos=(M[:3, :3] @ x["pos"] + M[:3, 3]).tolist()) for x in cache[path]]
 
 
 _OBJ_INDEX = {}
@@ -142,6 +138,7 @@ def scene_extras(fs, pj: dict, src, fr, R, cam, fx=True, objects=True, log=None,
     from ..preset import trs, quat_matrix
     draws, lights = [], []
     info = {"fx_fire": 0, "fx_other": 0, "objects_drawn": 0, "objects_without_hd_unit": 0, "object_errors": []}
+    ran = {}
     if fx:
         for ent in pj.get("entities", []):
             c = {k["type"]: k for k in ent.get("components", [])}
@@ -152,13 +149,13 @@ def scene_extras(fs, pj: dict, src, fr, R, cam, fx=True, objects=True, log=None,
             x, y, z = M[:3, 3]
             if not fr.near(x / 10.0, z / 10.0, margin, 12.0):      # on the screen (Frame.near), not a box of cells
                 continue
+            lights += effect_lights(fs, vx.get("filename", ""), M, ran)
             kind = fire_kind(vx.get("filename", "") + " " + ent.get("name", ""))
             if kind is None:
                 info["fx_other"] += 1
                 continue
             info["fx_fire"] += 1
             draws += R.prepare(fire_card(ent.get("name", "fire"), (x, y, z), kind, cam), cam=cam, light_class="world").draws
-            lights.append(fire_light(ent.get("name", "fire"), (x, y, z), kind))
     if objects:
         cache = {}
         act = src.ds.act + 1
@@ -191,13 +188,14 @@ def scene_extras(fs, pj: dict, src, fr, R, cam, fx=True, objects=True, log=None,
                 info["object_errors"].append("%s: %s" % (path, repr(e)[:120]))
                 continue
             info["objects_drawn"] += 1
-            deps = " ".join(d.get("path", "") for d in (json.loads(fs.read(path).decode("utf-8-sig")).get("dependencies") or {})
-                            .get("particles", []))
-            kind = fire_kind(deps)
+            deps = [d.get("path", "") for d in (json.loads(fs.read(path).decode("utf-8-sig")).get("dependencies") or {})
+                    .get("particles", [])]
+            for d in deps:
+                lights += effect_lights(fs, d, M, ran)
+            kind = fire_kind(" ".join(deps))
             if kind:
                 top = max((float(dr.world[..., 1].max()) for dr in ud), default=2.0)
                 pos = (x, max(top - FIRE_KINDS[kind][1] * 0.5, 0.0), z)
                 draws += R.prepare(fire_card("%s-fire" % path, pos, kind, cam), cam=cam, light_class="world").draws
-                lights.append(fire_light(path, pos, kind))
     info["object_errors"] = info["object_errors"][:10]
     return {"draws": draws, "lights": lights, "info": info}
