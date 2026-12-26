@@ -84,6 +84,7 @@ class Part:
     unit_part: str = ""               # UnitPartComponent.part, used by SpawnObjectEffect
     track_only: bool = False         # posed for an explicitly selected object effect
     attachment: Attachment | None = None
+    offset: np.ndarray | None = None    # 4x4 of the entity's own TransformDefinitionComponent (placed map objects use it)
 
     def draw_groups(self, i: int) -> list:
         """(tri_first, tri_count, textures, params) of each material group of mesh i, in the game's draw order: a mesh's
@@ -340,6 +341,9 @@ def _load_definition(vfs, logical, u, lod, track_effect, equipment=False):
             continue
         part.model_key = md["filename"].lower()
         part.unit_part = c.get("UnitPartComponent", {}).get("part", "")
+        if "TransformDefinitionComponent" in c:
+            from .preset import trs
+            part.offset = trs(c["TransformDefinitionComponent"])
         unit.parts.append(part)
         if item:
             unit.tracked_fx.extend((name, effect) for effect in root_fx)

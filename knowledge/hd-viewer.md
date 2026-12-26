@@ -69,12 +69,20 @@ weight (`fx/lighting.py`, the light checked against captures for units and groun
 falls off as `max(1 - (d / r)^attenuation, 0)^2 / (1 + 0.0929 d^2)`. Nothing here is fitted per map. An API render takes
 `player=(cell x, y)` for the player's light.
 
+In levels whose `lvlprest` rows have `Outdoors` 0 (sewers, tombs, caves) the ambient is multiplied by the light radius (the
+sum of the local lights, `fx/lighting.light_radius`), so what no light reaches is black; the viewer does this once a player
+is set. Every lit shader adds half the squared change of the normal per pixel to its highlight's alpha.
+
+Wet stone against a capture of `act2/sewer/sewnwtheme` (build 95032): the streaks under the braziers have mean luma 54, 46 and
+49 against the game's 58, 45 and 51, pillars 17 and 29 against 22 and 27. The player's own glint on the paving is brighter
+than in the game (95th percentile 90 against 60).
+
 **The game's vignette.** The game multiplies the exposed scene by a screen vignette (`ps_create_vignette_p`,
 `data/hd/global/textures/vignette/vignette.texture`): 1 in the middle, 0.7 about 60 % of the way out, 0.4 at the left and
 right edges, 0.26 in the corners. A map render has none, so it looks like the middle of a game screen everywhere.
 The game's bloom is a fixed number of pixels wide; on a map
 drawn smaller than the game the viewer narrows it, so the glow reaches as far across the ground as in the game.
-with a capture use `--screen X,Y`: one 1920 x 1080 game screen with the player at that cell, their light and the vignette.
+To compare with a capture use `--screen X,Y`: one 1920 x 1080 game screen with the player at that cell, their light and the vignette.
 
 **Lava** (`LavaMaterial`) is the game's `ps_lava_p` ported from its bytecode ([hd-graphics.md](hd-graphics.md#lava)); it has no
 tuned number. Checked against a 1080p capture of the River of Flame (build 95032) at the same camera, player and place in the

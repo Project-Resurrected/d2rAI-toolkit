@@ -199,6 +199,26 @@ class Gpu(unittest.TestCase):
         n = R.render(prep, camera.OrthoCamera(30, 45, 6.0), (96, 64), (48, 32), "normals", light=gpu.Light(floor_clip=0.0), linear=True)[32, 48, :3]
         np.testing.assert_allclose(n * 2 - 1, (0.0, 0.8, -0.6), atol=0.03)      # green 0.6: towards -z, up the texture
 
+    def test_ambient_fades_away_from_the_lights_inside(self):
+        flat = lambda *c: SimpleNamespace(mips=[np.full((8, 8, 4), c, np.uint8)], srgb=False, logical="")   # noqa: E731
+        quad = np.array([[-20, 0, -20], [20, 0, -20], [20, 0, 20], [-20, 0, 20]], float)
+        up, tan = np.tile([0.0, 1, 0], (4, 1)), np.tile([1.0, 0, 0, -1], (4, 1))
+        tris = np.array([[0, 2, 1], [0, 3, 2]])
+        mesh = gr2.Mesh("m", quad, up, tan, np.zeros((4, 2)), tris, {}, [])
+        R, prep = gpu.Renderer(msaa=1), gpu.Prepared([])
+        R._prepare_draw(prep, SimpleNamespace(layers=[], name="m"), mesh, tris, {"AlbedoTexture": flat(128, 128, 128, 255)}, {},
+                        quad, up, tan, 1.0, "world")
+        lamp = {"pos": (-15.0, 3.0, 15.0), "radius": 8.0, "color": [40.0] * 3, "atten": -2.0}      # screen left
+        got = {}
+        for near in (False, True):
+            light = gpu.Light(floor_clip=0.0, points=(lamp,), game={"dirs": [], "exposure": 0.073, "sh": [[3.0] * 3] + [[0.0] * 3] * 8,
+                                                                    "ibl": {"intensity": 1.0, "near_lights": near}})
+            got[near] = R.render(prep, camera.OrthoCamera(30, 45, 2.0), (96, 64), (48, 32), light=light, linear=True)[32, :, 0]
+        lit, far = int(np.argmax(got[False])), 60
+        self.assertAlmostEqual(got[True][lit] / got[False][lit], 1.0, delta=0.05)
+        self.assertGreater(got[False][far], 0.01)
+        self.assertLess(got[True][far], 0.1 * got[False][far])
+
     def test_flow_shore_and_msaa(self):
         lava = dict(LAVA, layers=[dict(LAVA["layers"][0]), dict(LAYER, HeightBias=0.2, EmissiveIntensity=0.0),
                                   dict(LAYER, HeightBias=0.0, EmissiveIntensity=0.0)])

@@ -206,10 +206,11 @@ def preset_lights(fs, logical: str, gain: float = LIGHT_GAIN):
     return out
 
 
-def game_rig(fs, biome_logical: str, logical: str, player=None, fires=()):
+def game_rig(fs, biome_logical: str, logical: str, player=None, fires=(), inside=False):
     """The game's light for a map (fx/lighting.GameLighting): the biome's day vis file and image light, the preset's point
     and spot lights and the placed effects' (`fires`), each with its own falloff, cone and specular weight, the player's
-    light when `player` = (cell x, y), the game's exposure, bloom and post LUT."""
+    light when `player` = (cell x, y), the game's exposure, bloom and post LUT. `inside`: the ambient fades away from the
+    local lights (levels whose lvlprest rows say Outdoors 0), only with a player: a map alone keeps it everywhere."""
     from ...fx import lighting, scene_inputs
     biome = biome_logical.replace("\\", "/").split("env/biome/")[-1].removesuffix(".json")
     feet = None if player is None else (player[0] * 10.0, 0.0, player[1] * 10.0)
@@ -219,7 +220,9 @@ def game_rig(fs, biome_logical: str, logical: str, player=None, fires=()):
                  "atten": -abs(float(p["exp"])), "specular": float(p.get("specular", 1.0)),
                  **({"spot": p["spot"]} if "spot" in p else {})} for p in L.scene_points())
     # no shadow maps, no AO (20 s on the CPU for a room) and no unit value curve on the world's models
-    return replace(rg, light=replace(rg.light, points=pts, shadow={}, game=dict(rg.light.game, value={"on": False}, ao=False))), L
+    g = rg.light.game
+    return replace(rg, light=replace(rg.light, points=pts, shadow={}, game=dict(
+        g, value={"on": False}, ao=False, ibl=dict(g.get("ibl") or {}, near_lights=bool(inside and player))))), L
 
 
 def vignette(fs, size):
@@ -365,7 +368,8 @@ def render(src, fr: Frame, layers=None, preset_path=None, roots=None, work_data=
     if rig == "vis":
         biome = gnd.ground_biome if gnd else (G._biome_path(sc.biome) if sc.biome else None)
         try:
-            rg, L = game_rig(fs, biome, logical if "lights" in layers else None, player, extra_pts if "lights" in layers else ())
+            rg, L = game_rig(fs, biome, logical if "lights" in layers else None, player, extra_pts if "lights" in layers else (),
+                             all(r.get("Outdoors") == "0" for r, _l, _m in rows) if (rows := src.tables.usage(src.key)) else False)
             info["vis"] = L.sources["vis"][0]
             info["lights"] = {"local": len(rg.light.points), "from_effects": len(extra_pts), "per_draw_max": gpu_.MAX_POINTS}
         except (OSError, KeyError, ValueError, AttributeError) as e:

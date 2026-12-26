@@ -162,11 +162,20 @@ fn g_light(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, base: vec3<f32>, f0: vec3<f
   return nl * (dw * base * (vec3<f32>(1.0) - f) / PI + sw * (spec + ms * spec));
 }
 
-fn game_shade(n: vec3<f32>, v: vec3<f32>, wpos: vec3<f32>, alb: vec3<f32>, orm: vec4<f32>) -> vec3<f32> {
+// How much the normal turns within a pixel: the game adds it to alpha, so a bumpy surface seen small does not sparkle.
+fn normal_spread(n: vec3<f32>) -> f32 {
+  let dx = dpdxCoarse(n);
+  let dy = dpdyCoarse(n);
+  let s = 0.5 * (dot(dx, dx) + dot(dy, dy));
+  return select(0.0, s, s <= 4.0);              // no number where a neighbour pixel lies off the surface
+}
+
+fn game_shade(n: vec3<f32>, v: vec3<f32>, wpos: vec3<f32>, alb: vec3<f32>, orm: vec4<f32>, spread: f32) -> vec3<f32> {
   let ao = orm.r;
-  let rough = max(orm.g, 0.04);
+  let r0 = max(orm.g, 0.04);
+  let a = r0 * r0 + spread;
+  let rough = min(sqrt(a), 1.0);
   let metal = orm.b;
-  let a = rough * rough;
   let f0 = mix(vec3<f32>(0.04), alb, metal);
   let base = alb * ao * (1.0 - metal);
   let nv = max(dot(n, v), 0.0);
@@ -180,6 +189,7 @@ fn game_shade(n: vec3<f32>, v: vec3<f32>, wpos: vec3<f32>, alb: vec3<f32>, orm: 
   let fp = f0 + (vec3<f32>(1.0) - f0) * 0.047619;
   let ms = e * fp / (vec3<f32>(1.0) - fp * e);
   var direct = vec3<f32>(0.0);
+  var near = 0.0;
   let sg = shd_global(wpos, n);
   let nd = i32(u.g0.y + 0.5);
   for (var k = 0; k < nd; k = k + 1) {
@@ -197,6 +207,7 @@ fn game_shade(n: vec3<f32>, v: vec3<f32>, wpos: vec3<f32>, alb: vec3<f32>, orm: 
     let ex = u.px[2 * k + 1];
     let ct = clamp((dot(ax.xyz, -dv / d) - ax.w) / max(1.0 - ax.w, 1e-4), 0.0, 1.0);
     let cone = select(1.0, ct * ct, ex.y > 0.5);
+    near = near + max(pb.r, max(pb.g, pb.b)) * point_falloff(d, pa.w, pb.w) * cone;
     direct = direct + pb.rgb * point_falloff(d, pa.w, pb.w) * cone * g_light(n, v, dv / d, base, f0, a, ms, 1.0, 1.0 - ex.x)
              * shd_local(pa.xyz, wpos, n, 1.0);
   }
@@ -206,7 +217,9 @@ fn game_shade(n: vec3<f32>, v: vec3<f32>, wpos: vec3<f32>, alb: vec3<f32>, orm: 
   let rr = reflect(-v, n);
   let env = max(sh_eval(rr), vec3<f32>(0.0)) / PI;
   let ibl = (fenv * ao * env + irr * fenv * ms) * u.g3.y + irr * (1.0 - metal) * alb * (vec3<f32>(1.0) - (ms * fenv + fenv)) * u.g3.x;
-  let col = direct * (u.g2.w * sg) + ibl * u.g2.z;
+  // inside levels the ambient reaches only as far as the local lights do (Global Attenuation, fx/lighting.light_radius)
+  let lr = clamp(near * u.g0.z, 0.0, 1.0);
+  let col = direct * (u.g2.w * sg) + ibl * u.g2.z * select(1.0, lr * lr * (3.0 - 2.0 * lr), u.g3.z > 0.5);
   if (u.g0.w < 0.5) { return col; }
   // the unit value curve (ps_models_p end, cb2[18..19]): exposed colour to HSV, V -> (V + s poly(sat V)) (1 + b)
   let ex = col * u.g0.z;
@@ -309,6 +322,8 @@ fn fs_main(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
   let nmap = textureSample(t_nrm, samp, i.uv);
   let orm = textureSample(t_orm, samp, i.uv);
   let mask4 = textureSample(t_mask, samp, i.uv);
+  let n = shading_normal(i, front, nmap);
+  let spread = normal_spread(n);
   let emask = 1.0 - orm.a;          // the game's ps_models: albedo x (1 - ORM alpha) x EmissiveIntensity (no ORM: 1)
   let w = fwidth(i.bary);
   let alb = vec4<f32>(kt_apply(alb0.rgb, mask4.rgb), alb0.a);   // the unit variant's KTINT recolour (off: as sampled)
@@ -322,7 +337,6 @@ fn fs_main(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     var ch = array<f32, 4>(orm.r, orm.g, orm.b, orm.a);
     return vec4<f32>(vec3<f32>(ch[pass_id - 7]), 1.0);
   }
-  let n = shading_normal(i, front, nmap);
   if (pass_id == 2) { return vec4<f32>(n * 0.5 + vec3<f32>(0.5), 1.0); }
   if (pass_id == 3) {
     let d = (dot(i.wpos, u.view_dir.xyz) - u.p1.x) / max(u.p1.y - u.p1.x, 1e-6);
@@ -334,7 +348,7 @@ fn fs_main(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     return vec4<f32>(mix(alb.rgb * 0.35, vec3<f32>(1.0, 0.85, 0.2), edge), 1.0);
   }
   if (u.g0.x > 0.5) {
-    let gc = game_shade(n, normalize(u.view_dir.xyz), i.wpos, alb.rgb, orm);
+    let gc = game_shade(n, normalize(u.view_dir.xyz), i.wpos, alb.rgb, orm, spread);
     let emis_g = alb.rgb * emask * u.p2.y;
     if (u.p2.z > 0.0) {
       let a = clamp(alb.a * u.p2.z, 0.0, 1.0);
@@ -394,7 +408,7 @@ fn fs_terrain(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
   fr_.tan = vec4<f32>(1.0, 0.0, 0.0, -1.0);      // vs_terrain's frame: the world's x axis, w -1 (the layers lie on world x, z)
   let n = shading_normal(fr_, front, nm);
   if (pass_id == 2) { return vec4<f32>(n * 0.5 + vec3<f32>(0.5), 1.0); }
-  if (u.g0.x > 0.5) { return vec4<f32>(game_shade(n, normalize(u.view_dir.xyz), i.wpos, alb, vec4<f32>(orm.rg, 0.0, 1.0)), 1.0); }
+  if (u.g0.x > 0.5) { return vec4<f32>(game_shade(n, normalize(u.view_dir.xyz), i.wpos, alb, vec4<f32>(orm.rg, 0.0, 1.0), normal_spread(n)), 1.0); }
   let ao = orm.r;
   let rough = clamp(orm.g, 0.04, 1.0);
   let v = normalize(u.view_dir.xyz);
@@ -540,6 +554,6 @@ fn fs_lava(i: VOut) -> @location(0) vec4<f32> {
   let orm = vec4<f32>(c.orm.rg, 0.0, 1.0);
   let v = normalize(u.view_dir.xyz);
   var lit: vec3<f32>;
-  if (u.g0.x > 0.5) { lit = game_shade(n, v, i.wpos, c.alb.rgb, orm); } else { lit = lit_shade(n, v, i.wpos, c.alb.rgb, orm); }
+  if (u.g0.x > 0.5) { lit = game_shade(n, v, i.wpos, c.alb.rgb, orm, normal_spread(n)); } else { lit = lit_shade(n, v, i.wpos, c.alb.rgb, orm); }
   return vec4<f32>((lit + c.alb.rgb * c.orm.a * mt[1].w) * (1.0 - u.fog.w) + u.fog.rgb, 1.0);
 }

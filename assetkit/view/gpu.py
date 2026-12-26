@@ -100,7 +100,7 @@ def pack_game(g: dict) -> np.ndarray:
     u[4:8] = (list(val.get("poly") or [0.0, 0.0, 0.0, 0.0]) + [0.0] * 4)[:4]
     u[8:12] = (float(val.get("strength", 0.0)), float(val.get("brightness", 0.0)), float(ibl.get("intensity", 1.0)),
                float(g.get("direct_scale", 1.0)))
-    u[12:16] = (float(ibl.get("diffuse", 1.0)), float(ibl.get("specular", 1.0)), 0.0, 0.0)
+    u[12:16] = (float(ibl.get("diffuse", 1.0)), float(ibl.get("specular", 1.0)), float(bool(ibl.get("near_lights"))), 0.0)
     sh = np.zeros((9, 3), np.float32)
     if g.get("sh"):
         sh[:] = np.asarray(g["sh"], np.float32).reshape(9, 3)
@@ -581,7 +581,7 @@ class Renderer:
                 Pw, Nw = P @ R.T, N @ Rn.T
                 Tw = np.hstack([Tn[:, :3] @ Rn.T, Tn[:, 3:4]])
                 if place is not None:
-                    Mp = np.asarray(place, float)
+                    Mp = np.asarray(place, float) if part.offset is None else np.asarray(place, float) @ part.offset
                     Rp = Mp[:3, :3] / max(np.cbrt(abs(np.linalg.det(Mp[:3, :3]))), 1e-12)
                     Pw = Pw @ Mp[:3, :3].T + Mp[:3, 3]
                     Nw = Nw @ Rp.T
