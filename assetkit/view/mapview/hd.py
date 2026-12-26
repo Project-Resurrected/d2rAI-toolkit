@@ -11,7 +11,8 @@ placements with a WallTransparencyComponent), props (other model entities), pref
 preset's and its effects' lights, 32 per draw), objects (.ds1 object markers drawn as in the classic overlay). Placements
 whose origin lies more than MARGIN cells outside the range are skipped (the terrain and lava or water that reaches in never).
 
-Light (rig vis): the game's own (game_rig). Not drawn: particles other than fire cards, the biome's per-tile layer blend and
+Light (rig vis): the game's own (game_rig). The placed effects run on the
+scene clock (effects.py). Not drawn: the biome's per-tile layer blend and
 grass, physics, shadows.
 """
 from __future__ import annotations
@@ -354,11 +355,11 @@ def render(src, fr: Frame, layers=None, preset_path=None, roots=None, work_data=
         for unit in dus:
             prep.draws += R.prepare(unit, None, 0.0, 0.0, cam, light_class="world").draws
         info["decals"] = dict(dn, drawn=len(dus))
-    extra_pts = []
+    extra_pts, placed = [], []
     if "fx" in layers or "units" in layers:
-        ux = U.scene_extras(fs, pj, src, fr, R, cam, fx="fx" in layers, objects="units" in layers, log=log)
+        ux = U.scene_extras(fs, logical, src, fr, R, cam, fx="fx" in layers, objects="units" in layers, log=log)
         prep.draws += ux["draws"]
-        extra_pts = ux["lights"]
+        extra_pts, placed = ux["lights"], ux["effects"]
         info["units"] = ux["info"]
     info["texel_density"] = texel_density(prep, cam)
     if rig == "vis":
@@ -385,9 +386,16 @@ def render(src, fr: Frame, layers=None, preset_path=None, roots=None, work_data=
     lit = rg if pass_name == "lit" else None
     prep.still = True
 
+    mfx = None
+    if lit is not None and placed:
+        from .effects import MapEffects
+        mfx = MapEffects(R, fs, cam, rg, placed)
+        info["effects"] = {"placed": len(placed), "drawn": mfx.drawn}
+
     def draw(at):
         prep.time = float(at)
-        return R.render(prep, cam, size, origin, pass_name, None, lit is not None, ss, rig=lit, linear=True)
+        return R.render(prep, cam, size, origin, pass_name, None, lit is not None, ss, rig=lit, linear=True,
+                        overlay=mfx.overlay(at) if mfx else None)
 
     def encode(a, over_black):
         """8-bit RGBA; what the map does not cover stays black (no bloom halo there), transparent unless `over_black`."""
@@ -422,9 +430,9 @@ def render(src, fr: Frame, layers=None, preset_path=None, roots=None, work_data=
     info.update({"time": float(t), "size": list(size), "origin_px": list(origin), "camera": {"el": el, "az": az, "k": cam.k},
                  "placements": len(pl), "placements_in_preset": len(sc.placements), "draws": len(prep.draws),
                  "skipped_components": sc.skipped, "biome": sc.biome,
-                 "notes": info.get("notes", []) + list(prep.notes[:20]) +
-                 ["approximate: ground splat (no path masks, grass, clutter), decals flat on the ground, fire effects as "
-                  "glow cards, spot lights as points; light rig %s" % rig],
+                 "notes": info.get("notes", []) + list(prep.notes[:20]) + (sorted(set(mfx.notes + mfx.fxr.notes))[:20] if mfx else []) +
+                 ["approximate: ground splat (no path masks, grass, clutter), decals flat on the ground, "
+                  "no shadows; light rig %s" % rig],
                  "seconds": round(time.time() - t0, 2), "adapter": dict(getattr(R.adapter, "info", {}) or {})})
     if log:
         log("hd %s: %dx%d px, %d placements, %.1f s" % (src.key, size[0], size[1], len(pl), info["seconds"]))

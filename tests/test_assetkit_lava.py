@@ -122,6 +122,33 @@ class GameScreen(unittest.TestCase):
         np.testing.assert_allclose(half.encode_image(im)[0], r.encode_image(dim)[0], atol=1e-6)
 
 
+class PlacedEffects(unittest.TestCase):
+    def draw(self, x, name="0:billboard", renderer=0):
+        from assetkit.fx.render import FxDraw
+        v = np.zeros((3, 62), np.float32)
+        v[:, 0], v[:, 3] = x, 7.0
+        return FxDraw("billboard", renderer, "l", None, v, name=name)
+
+    def test_copies_become_one_draw_back_to_front(self):
+        from assetkit.view.mapview import effects
+        cam = camera.OrthoCamera(camera.GAME_EL, camera.GAME_AZ, 10.0)
+        a, b = self.draw(0.0), self.draw(1.0)
+        near, far = sorted(([0, 0, 0], [100, 0, 100]), key=lambda p: -cam.depth(np.array(p, float)))
+        out = effects.merge(cam, [([a, self.draw(5.0, "1:billboard", 1)], np.array([near, far], float)), ([b], np.array([near], float))])
+        self.assertEqual([(d.renderer, len(d.verts)) for d in out], [(0, 9), (1, 6)])
+        self.assertEqual(out[0].verts[0, 0], far[0])                        # the far copy first
+        self.assertEqual(set(out[0].verts[:, 3]), {7.0})                    # only the place changes
+        self.assertEqual(a.verts[0, 0], 0.0)
+
+    def test_advance_goes_forward_only(self):
+        from assetkit.view.mapview import effects
+        s = SimpleNamespace(t=0.0, max_dt=1 / 30, log=[])
+        s.step = lambda dt: (s.log.append((round(dt, 3), round(s.max_dt, 3))), setattr(s, "t", s.t + dt))
+        for to in (14.0, 14.1, 3.0):
+            effects.advance(s, to)
+        self.assertEqual(s.log, [(12.0, 0.1), (2.0, 0.033), (0.1, 0.033), (0.0, 0.033)])
+
+
 @unittest.skipUnless(os.environ.get("HDFX_GPU_TESTS") == "1" and _adapter(), "GPU tests: set HDFX_GPU_TESTS=1")
 class Gpu(unittest.TestCase):
     def render(self, R, lava, t=0.0, floor=None):

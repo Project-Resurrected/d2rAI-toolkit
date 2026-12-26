@@ -81,13 +81,16 @@ than the game's, rock equal at every percentile, and the picture changes with ti
 0.1 to 3 s within 0.003). The pattern depends on where the room lies in its level (it repeats every 125 units), so a room
 rendered alone shows another part of the same pattern.
 
+**Effects.** The placed particle effects (fires, smoke, lava glow and splash, drips, flies) of the preset, its prefabs and
+its objects run in the effects VM on the scene clock and are drawn by the effects renderer (`mapview/effects.py`). Copies of
+one effect share a few simulations. A waypoint is shown as not yet used, without its flames.
+
 Speed: the first render of a map opens the CASC once for its models and once for their textures. Later runs use the CASC cache,
 which also remembers names the build does not have, and parsed models (`<work>/mapview/_meshes`, 1 GB at most). A stock
-River of Flame room (15 x 15 cells at 0.8) went from 60 s to 11 s warm; a clip costs about 0.6 s per 1920 x 1171 frame more,
-plus the encode.
+River of Flame room (15 x 15 cells at 0.8, 249 effects) takes about 25 s warm (`--layers` without `fx`: 11 s).
 
-Not drawn: tile-mask path edges, grass and clutter, particles other than fire (fire is an emissive card with the
-effect's own light), the wall fade in front of the player, shadows, ambient occlusion, monsters in HD. Classic: animated
+Not drawn: tile-mask path edges, grass and clutter, the biome's screen effect (drifting ash and embers), the ground decals of
+effects, the wall fade in front of the player, shadows, ambient occlusion, monsters in HD. Classic: animated
 tiles show frame 0, light is the palette at full brightness, units are markers.
 
 ## Game camera and light

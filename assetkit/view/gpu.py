@@ -697,10 +697,10 @@ class Renderer:
         return self._targets[key]
 
     def depth_range(self, prep, cam, overlay=None):
-        key = (cam.el, cam.az, len(prep.draws))
-        if prep.still and overlay is None:
+        if prep.still:
+            key = (cam.el, cam.az, len(prep.draws), None if overlay is None else np.asarray(overlay.points()).tobytes())
             if prep.kept.get("range", (None,))[0] != key:
-                prep.kept["range"] = (key, self._depth_range(prep, cam))
+                prep.kept["range"] = (key, self._depth_range(prep, cam, overlay))
             return prep.kept["range"][1]
         return self._depth_range(prep, cam, overlay)
 
