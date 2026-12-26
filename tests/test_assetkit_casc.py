@@ -82,6 +82,16 @@ class CascRootTest(unittest.TestCase):
         b.find("hd/b.json")
         self.assertEqual(sorted(self.root().index), ["hd/a.json", "hd/b.json"])
 
+    def test_prefetch_opens_the_storage_once(self):
+        r = self.root(cap=1000)
+        self.assertEqual(r.prefetch(["hd/a.json", "Hd/B.json", "hd/a.json", "hd/none.json", "hd/env/seeded.json"]), 3)
+        self.assertEqual((len(self.opened), self.opened[0].closed), (1, True))
+        self.assertNotIn("data:data/hd/env/seeded.json", self.reads)      # a seed answers it
+        self.assertEqual((r.find("hd/b.json").read_bytes(), r.find("hd/none.json")), (b"B" * 100, None))
+        self.assertEqual((r.prefetch(["hd/a.json", "hd/none.json"]), len(self.opened)), (0, 1))
+        small = self.root(cap=250)                                          # more than half the cap is left for later reads
+        self.assertEqual(small.prefetch(["hd/c.json", "hd/d.json"]), 2)
+
     def test_missing_and_empty_are_not_cached(self):
         r = self.root()
         self.assertIsNone(r.find("hd/nope.json"))

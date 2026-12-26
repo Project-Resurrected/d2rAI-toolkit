@@ -171,6 +171,50 @@ class CascRoot:
         # CascLib answers a name it does not hold with no bytes rather than an error; no game file we read is empty.
         return data or None
 
+    def prefetch(self, paths) -> int:
+        """Bring files into the cache with one open of the storage (each open costs 0.25 s). -> files read."""
+        want = []
+        for logical in dict.fromkeys(normalise(p) for p in paths):
+            if logical and ":" not in logical and ".." not in logical.split("/") and logical not in self.index \
+                    and logical not in self.missing and self.seeds.resolve(logical) is None:
+                want.append(logical)
+        if not want or self.opener is None or not self.game_dir:
+            return 0
+        self._wait_lock()
+        self.log("casc: opening %s (read-only) for %d files" % (self.game_dir, len(want)))
+        storage, got, n = self.opener(self.game_dir), {}, 0
+        try:
+            for logical in want:
+                try:
+                    data = storage.read("data:data/" + logical) or None
+                except FileNotFoundError:
+                    data = None
+                if data is None or n + len(data) < self.cap // 2:       # the rest is read one by one, as needed
+                    got[logical] = data
+                    n += len(data or b"")
+        finally:
+            storage.close()
+        with _cache_lock(self.dir / "index.lock"):
+            self._index = None
+            self.evict(n)
+            for logical, data in got.items():
+                if data is None:
+                    self.missing.add(logical)
+                elif logical not in self.index:
+                    self._write(logical, data)
+            self._dirty += 1
+            self.flush()
+        return len(got)
+
+    def _write(self, logical, data):
+        p = self.dir / logical
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(p.name + ".part")
+        tmp.write_bytes(data)
+        os.replace(tmp, p)
+        self.index[logical] = {"size": len(data), "last": time.time()}
+        self.stats["casc"] += 1
+
     # ---- the root interface ----------------------------------------------------------------------------------------------------
     def find(self, path) -> Path | None:
         logical = normalise(path)
@@ -206,13 +250,8 @@ class CascRoot:
             self.evict(len(data))
             if self.used_bytes() + len(data) > self.cap:
                 raise OSError("casc: could not free enough space in the cache")
-            p.parent.mkdir(parents=True, exist_ok=True)
-            tmp = p.with_name(p.name + ".part")
-            tmp.write_bytes(data)
-            os.replace(tmp, p)
-            self.index[logical] = {"size": len(data), "last": time.time()}
+            self._write(logical, data)
             self._dirty += 1
-            self.stats["casc"] += 1
             self.flush()
         return p
 

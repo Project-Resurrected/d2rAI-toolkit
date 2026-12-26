@@ -221,6 +221,16 @@ def game_rig(fs, biome_logical: str, logical: str, player=None, fires=()):
     return replace(rg, light=replace(rg.light, points=pts, shadow={}, game=dict(rg.light.game, value={"on": False}, ao=False))), L
 
 
+def vignette(fs, size):
+    """(H, W, 1): the game's screen vignette (ps_create_vignette_p samples this texture over the whole 16:9 screen): 1 in
+    the middle, 0.26 in the corners, on the exposed scene before the post LUT."""
+    from PIL import Image
+    from ...formats import d2r_texture as T
+    fmt, w, h, mips = T.parse_texture(fs.read("data/hd/global/textures/vignette/vignette.texture"))
+    a = Image.fromarray(np.asarray(T.decode(fmt, w, h, mips[0]))[..., 0]).convert("F").resize(size, Image.BICUBIC)
+    return np.clip(np.asarray(a) / 255.0, 0.0, 1.0)[..., None]
+
+
 K_4K = 40.73          # px per world unit at 3840x2160 (camera.K_1600x900 x 2.4; the 4K capture calibration)
 
 
@@ -367,24 +377,35 @@ def render(src, fr: Frame, layers=None, preset_path=None, roots=None, work_data=
         rg = replace(rg, light=replace(rg.light, points=tuple(rg.light.points) + tuple(pts)))
     rg = replace(rg, light=replace(rg.light, floor_clip=0.0))
 
+    if fr.screen:
+        try:
+            rg = replace(rg, post=dict(rg.post, vignette=vignette(fs, size)))
+        except (OSError, FileNotFoundError, ValueError) as e:
+            info.setdefault("notes", []).append("no vignette (%s)" % e)
     lit = rg if pass_name == "lit" else None
     prep.still = True
 
-    def draw(at, over_black):
+    def draw(at):
         prep.time = float(at)
-        a = R.render(prep, cam, size, origin, pass_name, None, lit is not None, ss, rig=lit, linear=True)
-        if over_black:
-            a[..., 3] = 1.0
-        return a
+        return R.render(prep, cam, size, origin, pass_name, None, lit is not None, ss, rig=lit, linear=True)
+
+    def encode(a, over_black):
+        """8-bit RGBA; what the map does not cover stays black (no bloom halo there), transparent unless `over_black`."""
+        cover = np.round(np.clip(a[..., 3], 0.0, 1.0) * 255.0).astype(np.uint8)
+        a[..., 3] = 1.0
+        out = gpu_.to_uint8(a, pass_name, None, lit and lit.encode)
+        out[cover == 0] = 0
+        out[..., 3] = 255 if over_black else cover
+        return out
 
     def shots(times, over_black=False):
         """RGBA frames; the encode (bloom, post LUT) takes far longer than the draw, so it runs on a few threads."""
         if not prep.draws:
             return [np.zeros((size[1], size[0], 4), np.uint8) for _ in times]
-        n, out = max(1, min(8, (os.cpu_count() or 2) // 2)), []
+        n, out = max(1, min(4, (os.cpu_count() or 2) // 2)), []
         with ThreadPoolExecutor(n) as ex:
             for k in range(0, len(times), n):
-                out += ex.map(lambda a: gpu_.to_uint8(a, pass_name, None, lit and lit.encode), [draw(x, over_black) for x in times[k:k + n]])
+                out += ex.map(lambda a: encode(a, over_black), [draw(x) for x in times[k:k + n]])
         return out
     arr = shots([t])[0]
     if frames:

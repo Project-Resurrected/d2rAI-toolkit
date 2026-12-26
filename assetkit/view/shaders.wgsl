@@ -429,7 +429,7 @@ fn fs_glow(i: VOut) -> @location(0) vec4<f32> {
 }
 
 // LavaMaterial: the game's ps_lava_p.bin / vs_lava_v.bin (build 95032), ported from the disassembly; every map is read at mip
-// 0 as there. mt (gpu.pack_lava): [0] time (s), scene depth span; [1] 0.04 x LavaFlowTextureScale, LavaFlowNormalSpeed,
+// 0 as there. mt (gpu.pack_lava): [0] time (s), scene depth span, level x, z; [1] 0.04 x LavaFlowTextureScale, LavaFlowNormalSpeed,
 // LavaFlowNormalIntensity, LavaEmissiveIntensity; [2] LavaFlowIntensity x (cos, sin) of LavaFlowDirection, shoreline Hard and
 // Soft; per layer i (base, 2, Top): [3 + 3i] HeightBlendThreshold, NoiseScale, NoiseTilingOffset, HeightBias; [4 + 3i]
 // IsNoiseInverted, NormalIntensity, EmissiveIntensity, TextureScale; [5 + 3i] FlowIntensity, FlowSpeed.
@@ -508,7 +508,7 @@ fn fs_lava(i: VOut) -> @location(0) vec4<f32> {
   let zs = textureLoad(t_zs, vec2<i32>(i.clip.xy), 0);
   let th = max(select((zs - i.clip.z) * mt[0].y, 1e4, zs >= 0.99999) - mt[2].z, 0.001);     // nothing behind: deep
   let shore = min(th / mt[2].w, 1.0);
-  let xz = i.wpos.xz;
+  let xz = i.wpos.xz + mt[0].zw;
   let uv = xz * mt[1].x;
   let nse = lv_noise(xz * 0.1);
   let t = mt[0].x * mt[1].y;

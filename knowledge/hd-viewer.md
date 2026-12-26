@@ -69,12 +69,21 @@ weight (`fx/lighting.py`, the light checked against captures for units and groun
 falls off as `max(1 - (d / r)^attenuation, 0)^2 / (1 + 0.0929 d^2)`. Nothing here is fitted per map. An API render takes
 `player=(cell x, y)` for the player's light.
 
-**Lava** (`LavaMaterial`) is the game's `ps_lava_p` ported from its bytecode ([hd-graphics.md](hd-graphics.md#lava)); it has no
-tuned number.
+**The game's vignette.** The game multiplies the exposed scene by a screen vignette (`ps_create_vignette_p`,
+`data/hd/global/textures/vignette/vignette.texture`): 1 in the middle, 0.7 about 60 % of the way out, 0.4 at the left and
+right edges, 0.26 in the corners. A map render has none, so it looks like the middle of a game screen everywhere. To compare
+with a capture use `--screen X,Y`: one 1920 x 1080 game screen with the player at that cell, their light and the vignette.
 
-Speed: the first render of a map reads each file through a fresh CASC open (0.25 s each). Later runs use the CASC cache,
+**Lava** (`LavaMaterial`) is the game's `ps_lava_p` ported from its bytecode ([hd-graphics.md](hd-graphics.md#lava)); it has no
+tuned number. Checked against a 1080p capture of the River of Flame (build 95032) at the same camera, player and place in the
+level: lava in the middle of the screen (213, 158, 44) against the game's (210, 151, 42), the dimmed sides 10-20 % brighter
+than the game's, rock equal at every percentile, and the picture changes with time at the game's rate (correlation at lags
+0.1 to 3 s within 0.003). The pattern depends on where the room lies in its level (it repeats every 125 units), so a room
+rendered alone shows another part of the same pattern.
+
+Speed: the first render of a map opens the CASC once for its models and once for their textures. Later runs use the CASC cache,
 which also remembers names the build does not have, and parsed models (`<work>/mapview/_meshes`, 1 GB at most). A stock
-River of Flame room (20 x 20 cells at 0.8) went from 60 s to 11 s warm; a clip costs about 0.6 s per 1920 x 1171 frame more,
+River of Flame room (15 x 15 cells at 0.8) went from 60 s to 11 s warm; a clip costs about 0.6 s per 1920 x 1171 frame more,
 plus the encode.
 
 Not drawn: tile-mask path edges, grass and clutter, particles other than fire (fire is an emissive card with the

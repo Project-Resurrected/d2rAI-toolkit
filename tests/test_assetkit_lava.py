@@ -93,6 +93,25 @@ def _adapter():
         return False
 
 
+class GameScreen(unittest.TestCase):
+    def test_player_pixel_and_cells(self):
+        from assetkit.view.mapview import frame
+        fr = frame.screen_frame(16, 18, 40, 24)
+        self.assertEqual(fr.size, (1920, 1080))
+        np.testing.assert_allclose(fr.px(16, 18), (960, 525))
+        np.testing.assert_allclose(np.subtract(fr.px(17, 18), fr.px(16, 18)), (144, 72))      # the 1080p capture's cell step
+        self.assertEqual((fr.x0, fr.y0, fr.x1, fr.y1), (9, 11, 23, 23))                       # its corners, cut to the map
+
+    def test_vignette_dims_scene_and_bloom_before_the_tone(self):
+        from assetkit.view import rig
+        r = rig.Rig(tone="lut", post={"bloom": {"cutoff": 1.0, "intensity": 1.0}})
+        im = np.full((16, 16, 4), 0.2, np.float32)
+        im[..., 3] = 1.0
+        half = rig.Rig(tone="lut", post=dict(r.post, vignette=np.full((16, 16, 1), 0.5)))
+        dim = im * np.float32([0.5, 0.5, 0.5, 1.0])
+        np.testing.assert_allclose(half.encode_image(im)[0], r.encode_image(dim)[0], atol=1e-6)
+
+
 @unittest.skipUnless(os.environ.get("HDFX_GPU_TESTS") == "1" and _adapter(), "GPU tests: set HDFX_GPU_TESTS=1")
 class Gpu(unittest.TestCase):
     def render(self, R, lava, t=0.0, floor=None):

@@ -179,13 +179,14 @@ LAVA_FLOATS = 48        # 12 vec4: shaders.wgsl `mt`
 LAVA_MAPS = (("AlbedoTexture", True), ("NormalTexture", False), ("ORMTexture", False), ("MaskTexture", False))
 
 
-def pack_lava(m: dict, t: float = 0.0, depth_span: float = 1.0) -> np.ndarray:
-    """fs_lava's uniforms from gr2's "lava" params, as ps_lava_p reads cb4: (time s, scene depth span), the constants, then
+def pack_lava(m: dict, t: float = 0.0, depth_span: float = 1.0, origin=(0.0, 0.0)) -> np.ndarray:
+    """fs_lava's uniforms from gr2's "lava" params, as ps_lava_p reads cb4: (time s, scene depth span, origin: the
+    room's world x, z in its level, which only shifts the pattern), the constants, then
     three registers per layer (base, 2, Top). LavaFlowDirection is an angle in radians."""
     u = np.zeros((LAVA_FLOATS // 4, 4), np.float32)
     g = lambda k, d=0.0: float(m.get(k, d))   # noqa: E731
     a, k = g("LavaFlowDirection"), g("LavaFlowIntensity", 1.0)
-    u[0] = (t, depth_span, 0.0, 0.0)
+    u[0] = (t, depth_span, *origin)
     u[1] = (0.04 * g("LavaFlowTextureScale", 1.0), g("LavaFlowNormalSpeed"), g("LavaFlowNormalIntensity", 1.0),
             g("LavaEmissiveIntensity", 1.0))
     u[2] = (k * np.cos(a), k * np.sin(a), g("LavaShorelineThresholdHard"), max(g("LavaShorelineThresholdSoft"), 1e-4))

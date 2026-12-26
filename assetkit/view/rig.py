@@ -135,6 +135,9 @@ class Rig:
         c, a = lin[..., :3], np.clip(lin[..., 3:4], 0.0, 1.0)
         B = self.bloom(c)
         straight = np.where(a > 1e-6, c / np.maximum(a, 1e-6), 0.0)
+        dim = self.post.get("vignette")     # (H, W, 1): the game's screen vignette, on the exposed scene
+        if dim is not None:
+            straight, B = straight * dim, B * dim
         du = np.clip(self.encode(straight + B), 0.0, 1.0)
         if a.min() >= 1.0:              # opaque everywhere: no halo layer
             return du, a

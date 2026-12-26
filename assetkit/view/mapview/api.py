@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 
 from . import classic, world
-from .frame import parse_cells
+from .frame import parse_cells, screen_frame
 
 def _work() -> Path:
     from assetkit import site
@@ -100,8 +100,10 @@ def render_hd(name: str, cells: str | None = None, scale: float = 1.0, layers: s
               work: str | None = None, out: str | None = None, png: str | None = None, preset: str | None = None,
               roots=None, el=None, az=None, rig: str = "vis", ss: int = 1, rise: int | None = None,
               grid: bool = False, log=None, _return_image=False, pass_name: str = "lit", player=None, msaa: int = 1,
-              t: float = 0.0, clip: float | None = None, fps: float = 20.0, clip_format: str = "webp") -> dict:
-    """pass_name: lit, albedo, normal, ... (hd.render); player: (cell x, y) of a player's light, else none;
+              t: float = 0.0, clip: float | None = None, fps: float = 20.0, clip_format: str = "webp",
+              screen=None) -> dict:
+    """pass_name: lit, albedo, normal, ... (hd.render); player: (cell x, y) of a player's light, else none; screen: (cell x,
+    y) of a player: one 1920x1080 screen of the game around them, with their light and the vignette (not cells, scale);
     msaa: 1 (default, no anti-aliasing, as the game draws) or 4; t: the scene clock in seconds (lava flow); clip: also a
     clip of this many seconds from t at the same camera, played at real speed (clip_format webp or mp4, beside the PNG)."""
     if clip_format not in ("webp", "mp4"):
@@ -109,6 +111,10 @@ def render_hd(name: str, cells: str | None = None, scale: float = 1.0, layers: s
     from . import hd
     src = open_map(name, source, work)
     fr = classic.frame_of(src, cells, scale, rise)
+    if screen:
+        if el is not None or az is not None:
+            raise ValueError("a game screen has the game's own angles: no el / az with screen")
+        player, fr = screen, screen_frame(*screen, src.ds.width, src.ds.height)
     lay = hd.parse_layers(layers)
     if grid:
         lay.add("grid")
@@ -116,7 +122,7 @@ def render_hd(name: str, cells: str | None = None, scale: float = 1.0, layers: s
                           player=player, msaa=msaa, t=t, frames=[t + i / fps for i in range(max(1, round(clip * fps)))] if clip else ())
     shots = info.pop("frames", None)
     view = "" if el is None and az is None else "_el%g_az%g" % (el if el is not None else 30, az if az is not None else 45)
-    p = Path(png) if png else out_dir(src, out) / ("hd_%s%s%s.png" % (tag_of(cells, scale), view, "_work" if work else ""))
+    p = Path(png) if png else out_dir(src, out) / ("hd_%s%s%s.png" % ("screen_%g_%g" % tuple(screen) if screen else tag_of(cells, scale), view, "_work" if work else ""))
     if work:
         info["work"] = work
     if shots:

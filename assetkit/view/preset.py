@@ -182,6 +182,7 @@ def prepare_scene(R, fs, sc: Scene, cam, ground_layer: int = 1, ground_tile: flo
     out = Prepared([])
     cache = {}
     tex = ground_textures(fs, sc.biome, ground_layer) if sc.biome else {}
+    S.prefetch_models(fs, {p.model for p in sc.placements if p.model.lower().endswith(".model")}, lod)
     for p in sc.placements:
         try:
             if p.model not in cache:

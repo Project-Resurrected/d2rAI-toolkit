@@ -56,6 +56,8 @@ def build_parser(prog="python -m assetkit.view map"):
     _hd_args(sub.add_parser("hd", help="HD render of the D2R preset"))
     s = sub.add_parser("sheet", help="classic | HD side by side")
     _hd_args(s)
+    s.add_argument("--screen", type=lambda v: tuple(float(x) for x in v.split(",", 1)), default=None, metavar="X,Y",
+                   help="one 1920x1080 game screen with the player at this cell: their light and the vignette, to compare with a capture")
     s.add_argument("--classic-layers", default=None)
     ce = sub.add_parser("cell", help="cell info (JSON)")
     _common(ce, cells=False)
@@ -113,6 +115,8 @@ def main(argv=None) -> int:
                   log=log)
         if a.cmd == "sheet":
             kw["classic_layers"] = a.classic_layers
+        else:
+            kw["screen"] = a.screen
         r = fn(a.map, **kw)
     elif a.cmd == "cell":
         r = api.cell_info(a.map, a.x, a.y, a.source, a.work, near=a.near, hd=not a.no_hd)

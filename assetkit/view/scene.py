@@ -241,6 +241,21 @@ def _load_meshes(data: bytes):
     return out
 
 
+def prefetch_models(vfs, models, lod=0) -> None:
+    """Fetch a scene's models and their textures in two reads of the game's storage instead of one per file."""
+    if MESH_CACHE is None or not hasattr(vfs, "prefetch"):     # without the cache every model would be parsed twice
+        return
+    vfs.prefetch([p for m in models for p in (m, "%s_lod%d.model" % (m[:-len(".model")], lod))])
+    tex = set()
+    for m in models:
+        try:
+            for mesh in _load_meshes(vfs.read(_model_path(vfs, m, lod)))[0]:
+                tex.update(t for g in mesh.groups for t in g[2].values())
+        except (OSError, KeyError, ValueError):
+            continue                                           # reported when it is placed
+    vfs.prefetch(tex)
+
+
 def load_model_part(vfs, logical, name="model", lod=0) -> Part:
     path = _model_path(vfs, logical, lod)
     meshes, sk = _load_meshes(vfs.read(path))

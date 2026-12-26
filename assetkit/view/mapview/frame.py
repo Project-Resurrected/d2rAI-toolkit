@@ -10,10 +10,12 @@ A frame covers a cell range (x0..x1, y0..y1 inclusive): the bounding box of its 
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 CELL_DX, CELL_DY = 80, 40          # native px per cell step (half a floor tile)
 HD_PER_CLASSIC = 80.0 / 120.0      # HD camera scale per classic scale for the same cell size
+SCREEN, SCREEN_SCALE = (1920, 1080), 1.8       # the game at 1080p: a cell step is (144, 72) px
+PLAYER_PX = (960, 525)                         # the player's feet on it (measured on captures, within a few px)
 DEFAULT_RISE = 360
 DEFAULT_DROP = 40
 
@@ -27,22 +29,31 @@ class Frame:
     scale: float = 1.0
     rise: int = DEFAULT_RISE
     drop: int = DEFAULT_DROP
+    screen: tuple | None = None     # (cell x, cell y): one SCREEN of the game with the player there, not the cells' box
 
     # native rectangle
     @property
     def left(self) -> int:
+        if self.screen:
+            return (self.screen[0] - self.screen[1]) * CELL_DX - PLAYER_PX[0] / self.scale
         return (self.x0 - (self.y1 + 1)) * CELL_DX
 
     @property
     def right(self) -> int:
+        if self.screen:
+            return self.left + SCREEN[0] / self.scale
         return ((self.x1 + 1) - self.y0) * CELL_DX
 
     @property
     def top(self) -> int:
+        if self.screen:
+            return (self.screen[0] + self.screen[1]) * CELL_DY - PLAYER_PX[1] / self.scale
         return (self.x0 + self.y0) * CELL_DY - self.rise
 
     @property
     def bottom(self) -> int:
+        if self.screen:
+            return self.top + SCREEN[1] / self.scale
         return (self.x1 + self.y1 + 2) * CELL_DY + self.drop
 
     @property
@@ -101,6 +112,15 @@ class Frame:
                                                         "y": [-CELL_DX * self.scale, CELL_DY * self.scale]},
                 "hd_scale": self.hd_scale(),
                 "pixel_of_cell": "px = origin_px + cx * cell_step_px.x + cy * cell_step_px.y (ground, cell corner)"}
+
+
+def screen_frame(cx: float, cy: float, width: int, height: int) -> Frame:
+    """The game's 1080p screen with the player at cell (cx, cy) of a width x height map."""
+    fr = Frame(0, 0, width - 1, height - 1, SCREEN_SCALE, screen=(float(cx), float(cy)))
+    c = [fr.cell_at(x, y) for x in (0, SCREEN[0]) for y in (0, SCREEN[1])]
+    lim = lambda v, n: max(0, min(n - 1, int(v)))   # noqa: E731
+    return replace(fr, x0=lim(min(a for a, _ in c), width), x1=lim(max(a for a, _ in c), width),
+                   y0=lim(min(b for _, b in c), height), y1=lim(max(b for _, b in c), height))
 
 
 def parse_cells(spec: str | None, width: int, height: int):
