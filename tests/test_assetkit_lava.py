@@ -160,6 +160,26 @@ class PlacedEffects(unittest.TestCase):
             effects.advance(s, to)
         self.assertEqual(s.log, [(12.0, 0.1), (2.0, 0.033), (0.1, 0.033), (0.0, 0.033)])
 
+    def test_water_leaves_the_scene_and_is_drawn_first(self):
+        from assetkit.view.mapview import effects
+        tri = np.array([[[0, 0, 0], [0, 0, 9], [9, 0, 0]]], float)
+        water = SimpleNamespace(world=tri, water=(SimpleNamespace(name="pond", maps={"NormalTexture": "n.texture"}),
+                                                  {"ShallowAlbedo": (0.2, 0.2, 0.2)}, np.tile([0.0, 1, 0], (1, 3, 1)), np.zeros((1, 3, 2))))
+        rock = SimpleNamespace(world=tri, water=None)
+        prep = SimpleNamespace(draws=[water, rock])
+        wet = effects.water_draws(prep)
+        self.assertEqual(prep.draws, [rock])
+        self.assertEqual([(d.entry, d.name, len(d.verts)) for d in wet], [("fs_water", "pond", 3)])
+        np.testing.assert_allclose(wet[0].verts[:, :3], tri[0])
+        light = gpu.Light(points=({"pos": (0, 0, 0), "radius": 5.0, "color": [np.pi, 0.0, 2 * np.pi]},))
+        with mock.patch("assetkit.fx.render.FxRenderer", mock.Mock()), mock.patch("assetkit.fx.render.Post", lambda rig: None):
+            fx = effects.MapEffects(None, None, None, SimpleNamespace(light=light), [], wet)
+        ov = fx.overlay(1.5)
+        self.assertIs(ov.draws[0], wet[0])
+        self.assertEqual(wet[0].time, 1.5)
+        np.testing.assert_allclose(ov.light.points[0]["color"], [1, 0, 2])       # game units -> the effect shaders' / pi
+        self.assertEqual(light.points[0]["color"][0], np.pi)
+
 
 @unittest.skipUnless(os.environ.get("HDFX_GPU_TESTS") == "1" and _adapter(), "GPU tests: set HDFX_GPU_TESTS=1")
 class Gpu(unittest.TestCase):

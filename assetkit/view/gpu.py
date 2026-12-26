@@ -277,6 +277,7 @@ class Draw:
     terrain: dict | None = None                         # splat ground: {"p3": (x, z, w, h), "p4": (repeat, layers, sharp)}
     variant: np.ndarray | None = None                   # unitvariant.Choice.pack(): KTINT recolour of the albedo (r3-unitmat)
     lava: dict | None = None                            # LavaMaterial (fs_lava): {"params", "ubuf", "entries" (its textures)}
+    water: tuple | None = None                          # WaterMaterial: (mesh, params, normals, uvs of `world`), for mapview/effects
 
 
 @dataclass
@@ -622,7 +623,8 @@ class Renderer:
                                m.name, part.name,
                                tx["AlbedoTexture"].logical if "AlbedoTexture" in tx else "", lnames,
                                light_class=light_class, blend=float(prm.get("blend", 0.0)), emissive=emis, variant=kt,
-                               lava=self._lava(tx, prm["lava"]) if prm.get("lava") else None))
+                               lava=self._lava(tx, prm["lava"]) if prm.get("lava") else None,
+                               water=(m, prm["water"], Nw[tris], m.uv[tris]) if prm.get("water") else None))
 
     def _lava(self, tx, params) -> dict:
         """The LavaMaterial part of a Draw: its uniform buffer and textures (three layers per map, as the game's arrays)."""

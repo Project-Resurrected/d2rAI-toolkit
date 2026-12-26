@@ -95,7 +95,9 @@ rendered alone shows another part of the same pattern.
 
 **Effects.** The placed particle effects (fires, smoke, lava glow and splash, drips, flies) of the preset, its prefabs and
 its objects run in the effects VM on the scene clock and are drawn by the effects renderer (`mapview/effects.py`). Copies of
-one effect share a few simulations. A waypoint is shown as not yet used, without its flames.
+one effect share a few simulations. A waypoint is shown as not yet used, without its flames. **Water** (`WaterMaterial`) goes
+the same way, because `ps_water_p` needs the finished scene's depth under the surface: it is drawn before the effects, lit by
+the map's lights, and moves in clips. Lit smoke comes out greyer than the game's over lava.
 
 Speed: the first render of a map opens the CASC once for its models and once for their textures. Later runs use the CASC cache,
 which also remembers names the build does not have, and parsed models (`<work>/mapview/_meshes`, 1 GB at most). A stock

@@ -393,10 +393,12 @@ def render(src, fr: Frame, layers=None, preset_path=None, roots=None, work_data=
     prep.still = True
 
     mfx = None
-    if lit is not None and placed:
-        from .effects import MapEffects
-        mfx = MapEffects(R, fs, cam, rg, placed)
-        info["effects"] = {"placed": len(placed), "drawn": mfx.drawn}
+    if lit is not None:
+        from .effects import MapEffects, water_draws
+        water = water_draws(prep)
+        if placed or water:
+            mfx = MapEffects(R, fs, cam, rg, placed, water)
+            info["effects"] = {"placed": len(placed), "drawn": mfx.drawn, "water": len(water)}
 
     def draw(at):
         prep.time = float(at)
@@ -414,7 +416,7 @@ def render(src, fr: Frame, layers=None, preset_path=None, roots=None, work_data=
 
     def shots(times, over_black=False):
         """RGBA frames; the encode (bloom, post LUT) takes far longer than the draw, so it runs on a few threads."""
-        if not prep.draws:
+        if not prep.draws and mfx is None:
             return [np.zeros((size[1], size[0], 4), np.uint8) for _ in times]
         n, out = max(1, min(4, (os.cpu_count() or 2) // 2)), []
         with ThreadPoolExecutor(n) as ex:
