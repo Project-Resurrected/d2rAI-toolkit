@@ -79,6 +79,15 @@ class Layered:
             self.inputs[logical] = None
         return None
 
+    def prefetch(self, paths) -> None:
+        """Let roots that read slowly one by one (casc.CascRoot) fetch `paths` together; a hint, results do not change."""
+        rest = [normalise(p) for p in paths if p]
+        for _name, root in self.roots:
+            if hasattr(root, "prefetch"):
+                root.prefetch(rest)
+            else:
+                rest = [p for p in rest if self._find(root, p) is None]
+
     def exists(self, path: str) -> bool:
         return self.resolve(path) is not None
 

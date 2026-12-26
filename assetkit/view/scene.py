@@ -18,8 +18,11 @@ build step places it: a sprite pixel (px, py) relative to the frame anchor sits 
 Z = -px/16 + b/8  (b = the frame's lowest opaque row), the geometry of the 30-degree camera. Copied relation, not code.
 Its material is its own: the frame's colours as albedo, a flat normal, ORM (255, 255, 0, 0); no self-lit layer.
 """
+import hashlib
 import json
 import math
+import os
+import pickle
 import re
 import sys
 from dataclasses import dataclass, field
@@ -81,6 +84,7 @@ class Part:
     unit_part: str = ""               # UnitPartComponent.part, used by SpawnObjectEffect
     track_only: bool = False         # posed for an explicitly selected object effect
     attachment: Attachment | None = None
+    offset: np.ndarray | None = None    # 4x4 of the entity's own TransformDefinitionComponent (placed map objects use it)
 
     def draw_groups(self, i: int) -> list:
         """(tri_first, tri_count, textures, params) of each material group of mesh i, in the game's draw order: a mesh's
@@ -205,9 +209,57 @@ def pick_layer_textures(vfs, effect_logical):
     return names, mask, strip
 
 
+MESH_CACHE = None   # folder of parsed models kept between runs (mapview.hd.render sets it); None: parse every time
+MESH_CACHE_BYTES = 1 << 30
+
+
+def _load_meshes(data: bytes):
+    """gr2.load_meshes through MESH_CACHE, keyed on the model's bytes and the parser's source."""
+    if MESH_CACHE is None:
+        return gr2.load_meshes(data)
+    h = hashlib.sha256(data)
+    for mod in (gr2, gr2.dm, gr2.hd_gltf):
+        h.update(Path(mod.__file__).read_bytes())
+    f = Path(MESH_CACHE) / (h.hexdigest() + ".pkl")
+    try:
+        out = pickle.loads(f.read_bytes())
+        os.utime(f)
+        return out
+    except (OSError, EOFError, pickle.UnpicklingError):
+        pass
+    out = gr2.load_meshes(data)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_name("%s.%d.part" % (f.name, os.getpid()))
+    tmp.write_bytes(pickle.dumps(out, protocol=pickle.HIGHEST_PROTOCOL))
+    os.replace(tmp, f)
+    old = sorted(((p.stat().st_mtime, p.stat().st_size, p) for p in f.parent.glob("*.pkl")), key=lambda t: t[0])
+    over = sum(s for _t, s, _p in old) - MESH_CACHE_BYTES
+    for _t, size, p in old:
+        if over <= 0:
+            break
+        p.unlink(missing_ok=True)
+        over -= size
+    return out
+
+
+def prefetch_models(vfs, models, lod=0) -> None:
+    """Fetch a scene's models and their textures in two reads of the game's storage instead of one per file."""
+    if MESH_CACHE is None or not hasattr(vfs, "prefetch"):     # without the cache every model would be parsed twice
+        return
+    vfs.prefetch([p for m in models for p in (m, "%s_lod%d.model" % (m[:-len(".model")], lod))])
+    tex = set()
+    for m in models:
+        try:
+            for mesh in _load_meshes(vfs.read(_model_path(vfs, m, lod)))[0]:
+                tex.update(t for g in mesh.groups for t in g[2].values())
+        except (OSError, KeyError, ValueError):
+            continue                                           # reported when it is placed
+    vfs.prefetch(tex)
+
+
 def load_model_part(vfs, logical, name="model", lod=0) -> Part:
     path = _model_path(vfs, logical, lod)
-    meshes, sk = gr2.load_meshes(vfs.read(path))
+    meshes, sk = _load_meshes(vfs.read(path))
     tex, per_mesh = {}, []
     for m in meshes:
         own = []
@@ -289,6 +341,9 @@ def _load_definition(vfs, logical, u, lod, track_effect, equipment=False):
             continue
         part.model_key = md["filename"].lower()
         part.unit_part = c.get("UnitPartComponent", {}).get("part", "")
+        if "TransformDefinitionComponent" in c:
+            from .preset import trs
+            part.offset = trs(c["TransformDefinitionComponent"])
         unit.parts.append(part)
         if item:
             unit.tracked_fx.extend((name, effect) for effect in root_fx)

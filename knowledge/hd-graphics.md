@@ -238,9 +238,9 @@ asserts, and a survey of all 770 stock enemy LOD0 models). The guide
 |-|-|
 | E1 | **The root bone's translation is ignored.** Move the whole body with `cog`, or key the move on the root's direct children. A death-grounding lift of 1.7 units keyed on `root` looked right in Blender and drew the corpse 1.7 units under the floor in `assetkit.view` (which applies this rule) on build 95032 (3.4) data; the same lift on the root's children grounded it. Not yet re-checked in game on 95032. `author hd` moves every parentless bone's translation onto its children at export (`root_to_children`; a loose prop root too) |
 | E2 | **Object-effect glow ends when the unit becomes a corpse**, whatever its fade, kill and render switches. A model-tracking layer in a `VfxDefinitionComponent` crashes at load (`BC_ASSERT m_modelPath.Data() != nullptr`). Put a corpse's light into its albedo |
-| E3 | **Normal maps are DXT5nm**: format 61 (BC3 read linear), R 255, G = y pointing **up** the texture, B 0, A = x, 128 = 0. Plain RGB normals are read as tangents, and the light then follows the UV charts |
+| E3 | **Normal maps are DXT5nm**: format 61 (BC3 read linear), R 255, G = y pointing **up** the texture, B 0, A = x, 128 = 0. The model shader builds the normal as x T + y (T x N) w + z N; with stock tangents (w (N x T) runs down the texture) y points up it (`ps_models_p`, build 95032; the curl of stock maps agrees). Plain RGB normals are read as tangents, and the light then follows the UV charts |
 | E4 | **The floor hides everything below y = 0.** Fit and cull corpses against it |
-| E5 | **ORM alpha is a specular level** (R occlusion, G roughness, B metal, A specular). Roughness 255 with metal 0 is not matte while A is 255: set A 0 on matte parts. Native maps (build 93847): all 5 `character/enemy` ORMs have A 255 throughout (the monster default); every player body/head ORM and many item and object ORMs have A 0, and some mix both (sorceress heavy armour) |
+| E5 | **ORM alpha is an emissive mask, not a specular level** (R occlusion, G roughness, B metal, A 255 = no glow): `ps_models_p` adds albedo x (1 - A) x the material's `EmissiveIntensity` in all 192 of its permutations and uses A for nothing else (build 95032). Keep A 255 on world pieces whose material has an `EmissiveIntensity`; where that is 0, A does nothing. Native maps (build 93847): all 5 `character/enemy` ORMs have A 255 throughout, every player body/head ORM and many item and object ORMs A 0. A matte part needs roughness, not alpha: a dielectric keeps its 4 % reflection (E6). `LavaMaterial` reads the same channel as its glow directly |
 | E6 | **A black dielectric still reflects about 4 % of the environment.** A near-black part needs metal (for example metal = smoothstep of albedo L from 14 down to 4), or a matte, low-spec material with the albedo painted at the right level. No material switch of `VariantMaterial` (18 uniforms) darkens one part |
 | E7 | **65,535 vertices per mesh with 16-bit indices, read unsigned**; 32-bit indices above that (stock meshes reach 353,038 vertices). A writer that packs indices signed stops at 32,767 |
 | E8 | **Detail under about 15 texels at LOD0 density is lost at game size** (a 78 px wide part comes from about 1,000 texels: mip 3-4). Sculpt it and bake it into the normal map, or leave it out |
@@ -290,6 +290,26 @@ Cost check before shipping a generated level: in the largest one, compare frame 
 and biome. The entity pool and the JSON pool are fixed size (EntityPool and JsonPool in
 [d2r-93847-addresses.md](d2r-93847-addresses.md), build 93847: a preset over about 34k entities, or a generated
 preset JSON of tens of MB, ran them dry and crashed); if a level is clearly slower, merge entities or bake terrain.
+
+### Lava
+
+Read from `hd/shaders/ps_lava_p.bin` and `vs_lava_v.bin` (D3DDisassemble; CASC of build 95032). Technique `LavaMaterial`:
+`LavaConstants`, three `LavaLayerConstants` (base, 2, Top), and `LavaFlowTexture` plus Albedo / Normal / ORM / Mask for each.
+
+- The surface is flat: the vertex shader writes a constant frame (N up, T = -z). The model's UVs only look up the flow
+  map; every layer is sampled by world `xz x 0.04 x LavaFlowTextureScale x TextureScale`, at mip 0. One river model covers
+  a room (`act4/lava/act4_lava_river_flow/*`, 250 x 250 units, y = -2, pivot in the corner).
+- Flow map: `.texture` format 57 (BC1, linear), point-sampled, `(r, g) x 2 - 1` turned by `LavaFlowDirection` (radians). With
+  the stock 1.57 the lava moves along world `(x, z) = (1 - 2g, 2r - 1)`.
+- Motion: phase `p = fract(time x LavaFlowNormalSpeed x FlowSpeed + noise(xz / 10))`; two samples half a cycle apart, moved by
+  `flow x LavaFlowIntensity x FlowIntensity x p`, blended by `|1 - 2p|`. So a pattern moves
+  `FlowIntensity x LavaFlowNormalSpeed x FlowSpeed` units per second at a full flow vector (stock layers: 1.35, 0.79, 0.3).
+- Layers 2 and Top cover the one below by height blend: albedo alpha is the height, the cover is their mask at `NoiseScale`
+  plus `HeightBias`, softness `HeightBlendThreshold`.
+- Shore: with t = scene depth behind the lava - `Hard`, up to `Soft` units the cover grows by `Soft / t` and layers 2 and Top
+  flow slower by `t / Soft`. The crust along banks and around rocks comes from depth, not from vertex data.
+- Emissive = ORM **alpha** x `EmissiveIntensity` x `LavaEmissiveIntensity` x albedo (scene light, before the exposure): up to 325 x
+  albedo on the stock base layer, so its colour is decided by the post LUT and bloom.
 
 ### Override ops (fixing one generated map)
 

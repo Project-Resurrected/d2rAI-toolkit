@@ -117,7 +117,8 @@ class Rig:
         b = self.post.get("bloom") or {}
         e = max(self.exposure, 1e-12)
         if b.get("model") == "game":
-            return tone.game_bloom(np.asarray(c) * e, float(b.get("cutoff", 1.0)), float(b.get("intensity", 1.0))) / e
+            return tone.game_bloom(np.asarray(c) * e, float(b.get("cutoff", 1.0)), float(b.get("intensity", 1.0)),
+                                   shrink=b.get("shrink", 0)) / e
         return tone.bloom(np.asarray(c) * e, float(b.get("cutoff", 1.0)), float(b.get("intensity", 1.0)),
                           int(b.get("levels", 5)), float(b.get("gain", 1.0))) / e
 
@@ -135,7 +136,12 @@ class Rig:
         c, a = lin[..., :3], np.clip(lin[..., 3:4], 0.0, 1.0)
         B = self.bloom(c)
         straight = np.where(a > 1e-6, c / np.maximum(a, 1e-6), 0.0)
+        dim = self.post.get("vignette")     # (H, W, 1): the game's screen vignette, on the exposed scene
+        if dim is not None:
+            straight, B = straight * dim, B * dim
         du = np.clip(self.encode(straight + B), 0.0, 1.0)
+        if a.min() >= 1.0:              # opaque everywhere: no halo layer
+            return du, a
         dh = np.clip(self.encode(B), 0.0, 1.0)
         from .gpu import srgb_decode, srgb_encode
         lu, lh = srgb_decode(du), srgb_decode(dh)

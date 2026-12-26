@@ -12,7 +12,7 @@ Reading the storage. CascLib opens the storage's files read-only but WITHOUT wri
 FILE_SHARE_READ only), so a game or launcher that opened a data file for writing would fail while we hold it. A CascRoot
 therefore reads only while `lock_free()` says no run holds this game folder (its own slot lock), waits up to
 `wait_s` for it otherwise, and closes the storage whenever it finds the lock held. A missing file is remembered as
-missing for the life of the object.
+missing in the index too (one build's storage does not change).
 
 Nothing here knows a game folder, a lock or a library path: `opener(game_dir) -> storage` (with `.read(name) -> bytes`
 raising FileNotFoundError, and `.close()`), `lock_free()` and `build_of(game_dir)` come from the caller (the repository's
@@ -81,7 +81,9 @@ class CascRoot:
         if self._index is None:
             p = self.dir / "index.json"
             try:
-                self._index = json.loads(p.read_text(encoding="utf-8"))["files"]
+                d = json.loads(p.read_text(encoding="utf-8"))
+                self._index = d["files"]
+                self.missing |= set(d.get("missing") or ())
             except (OSError, ValueError, KeyError):
                 self._index = {}
                 if self.dir.is_dir():            # rebuild from what is on disk
@@ -97,7 +99,7 @@ class CascRoot:
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = self.dir / "index.json.part"
         tmp.write_text(json.dumps({"build": self.build, "game": self.game_dir, "cap_bytes": self.cap,
-                                   "files": self._index}, indent=0), encoding="utf-8")
+                                   "missing": sorted(self.missing), "files": self._index}, indent=0), encoding="utf-8")
         os.replace(tmp, self.dir / "index.json")
         self._dirty = 0
 
@@ -169,6 +171,50 @@ class CascRoot:
         # CascLib answers a name it does not hold with no bytes rather than an error; no game file we read is empty.
         return data or None
 
+    def prefetch(self, paths) -> int:
+        """Bring files into the cache with one open of the storage (each open costs 0.25 s). -> files read."""
+        want = []
+        for logical in dict.fromkeys(normalise(p) for p in paths):
+            if logical and ":" not in logical and ".." not in logical.split("/") and logical not in self.index \
+                    and logical not in self.missing and self.seeds.resolve(logical) is None:
+                want.append(logical)
+        if not want or self.opener is None or not self.game_dir:
+            return 0
+        self._wait_lock()
+        self.log("casc: opening %s (read-only) for %d files" % (self.game_dir, len(want)))
+        storage, got, n = self.opener(self.game_dir), {}, 0
+        try:
+            for logical in want:
+                try:
+                    data = storage.read("data:data/" + logical) or None
+                except FileNotFoundError:
+                    data = None
+                if data is None or n + len(data) < self.cap // 2:       # the rest is read one by one, as needed
+                    got[logical] = data
+                    n += len(data or b"")
+        finally:
+            storage.close()
+        with _cache_lock(self.dir / "index.lock"):
+            self._index = None
+            self.evict(n)
+            for logical, data in got.items():
+                if data is None:
+                    self.missing.add(logical)
+                elif logical not in self.index:
+                    self._write(logical, data)
+            self._dirty += 1
+            self.flush()
+        return len(got)
+
+    def _write(self, logical, data):
+        p = self.dir / logical
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(p.name + ".part")
+        tmp.write_bytes(data)
+        os.replace(tmp, p)
+        self.index[logical] = {"size": len(data), "last": time.time()}
+        self.stats["casc"] += 1
+
     # ---- the root interface ----------------------------------------------------------------------------------------------------
     def find(self, path) -> Path | None:
         logical = normalise(path)
@@ -187,7 +233,12 @@ class CascRoot:
             return None
         data = self._read_casc(logical)
         if data is None:
-            self.missing.add(logical)
+            with _cache_lock(self.dir / "index.lock"):
+                self._index = None
+                self.index            # re-read: another process may have added entries
+                self.missing.add(logical)
+                self._dirty += 1
+                self.flush()
             self.stats["missing"] += 1
             return None
         if len(data) > self.cap:
@@ -199,13 +250,8 @@ class CascRoot:
             self.evict(len(data))
             if self.used_bytes() + len(data) > self.cap:
                 raise OSError("casc: could not free enough space in the cache")
-            p.parent.mkdir(parents=True, exist_ok=True)
-            tmp = p.with_name(p.name + ".part")
-            tmp.write_bytes(data)
-            os.replace(tmp, p)
-            self.index[logical] = {"size": len(data), "last": time.time()}
+            self._write(logical, data)
             self._dirty += 1
-            self.stats["casc"] += 1
             self.flush()
         return p
 

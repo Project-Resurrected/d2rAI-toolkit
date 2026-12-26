@@ -82,10 +82,13 @@ def write_anim(frames, path, fps: float = 25.0, bg=BG) -> Path:
     elif ext in (".png", ".apng"):
         ims = [Image.fromarray(f) for f in frames]
         ims[0].save(p, format="PNG", save_all=True, append_images=ims[1:], duration=ms, loop=0, disposal=1, blend=0)
+    elif ext == ".webp":
+        ims = [Image.fromarray(over(f, bg) if f.shape[-1] == 4 else f) for f in frames]
+        ims[0].save(p, save_all=True, append_images=ims[1:], duration=ms, loop=0, quality=80, method=0)
     elif ext == ".mp4":
         write_mp4(frames, p, fps, bg)
     else:
-        raise ValueError("turntable format: .gif, .png/.apng or .mp4")
+        raise ValueError("clip format: .gif, .png/.apng, .webp or .mp4")
     return p
 
 

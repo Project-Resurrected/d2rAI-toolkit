@@ -2,89 +2,25 @@
 
 * Objects (`.ds1` type 2): (act, id) -> ObjPreset ObjectClass -> objects.txt row -> D2R's `data/hd/objects/objects.json`
   (its keys follow objects.txt's rows in order: row 37 TikiTorch1 = "tiki_torch_1") -> `data/hd/objects/<asset_path>/
-  <key>.json`, drawn in its rest pose at sub-tile (x, y) x 2 world units, turned by the unit's rotationOverride. Units
-  whose effects (dependencies.particles) look like fire also get a fire card and a light (below).
-* Effects (VfxDefinitionComponent): particle systems are not simulated. Fire-like ones (file name with fire, flame, torch,
-  candle, brazier, bonfire, ember, lava) are drawn as an emissive, alpha-blended flame card facing the camera and carry a
-  warm point light (FIRE_KINDS: size, radius, power; calibrated against game captures, knowledge/hd-viewer.md). Others (dust,
-  fog, leaves, sparkles) are counted, not drawn.
+  <key>.json`, drawn in its rest pose at sub-tile (x, y) x 2 world units, turned by the unit's rotationOverride.
+* Effects (VfxDefinitionComponent of the preset, its prefabs and the objects): listed with their places for effects.py, which
+  runs and draws them. Every effect gives the lights of its own light renderers (effect_lights).
 * Monsters and NPCs (`.ds1` type 1) are not drawn in HD (the classic overlay marks them).
 """
 from __future__ import annotations
 
 import json
-import math
-import re
 
 import numpy as np
 
-# kind: (card width, card height, light radius, light power, light height) in world units / preset power units
-FIRE_KINDS = {
-    "candle": (1.0, 1.6, 14.0, 160.0, 2.0),
-    "torch": (2.2, 3.4, 26.0, 700.0, 6.0),
-    "brazier": (2.6, 3.6, 30.0, 900.0, 5.0),
-    "fire": (3.6, 5.0, 34.0, 1000.0, 4.0),
-}
-FIRE_RE = re.compile(r"(candle|torch|brazier|bonfire|fire|flame|ember|lava)", re.I)
-FIRE_RGB = (1.0, 0.56, 0.18)
-EMISSIVE = 30.0              # flame cards: emissive x the albedo (exposure 0.073 brings it near 2)
 
-
-def fire_kind(name: str) -> str | None:
-    m = FIRE_RE.search(name or "")
-    if not m:
-        return None
-    w = m.group(1).lower()
-    if w == "candle":
-        return "candle"
-    if w in ("torch",):
-        return "torch"
-    if w in ("brazier",):
-        return "brazier"
-    return "fire"
-
-
-_FLAME = {}
-
-
-def flame_texture():
-    """A soft flame picture (RGBA): white-yellow core, orange rim, alpha falling to 0 at the edge and the top."""
-    if "t" not in _FLAME:
-        from .. import scene as S
-        from ..gpu import _mip_chain
-        h, w = 128, 64
-        y, x = np.mgrid[0:h, 0:w].astype(np.float32)
-        u = (x + 0.5) / w * 2 - 1
-        v = 1 - (y + 0.5) / h                       # 0 bottom, 1 top
-        width = 0.85 * np.clip(1.15 - v, 0, 1) ** 0.8 * np.clip(v * 4, 0, 1) ** 0.5 + 1e-3
-        r = np.abs(u) / width
-        core = np.clip(1 - r, 0, 1) * np.clip(1 - v * 0.9, 0, 1)
-        a = np.clip(core * 1.6, 0, 1) ** 1.2
-        t = np.clip(core * 1.4, 0, 1)
-        rgb = np.stack([np.ones_like(t), 0.35 + 0.6 * t, 0.08 + 0.7 * t ** 2], -1)
-        img = np.dstack([np.round(rgb * 255), np.round(a * 255)]).astype(np.uint8)
-        _FLAME["t"] = S.Texture("mapview:flame", 0, _mip_chain(img), True)
-    return _FLAME["t"]
-
-
-def fire_card(name, pos, kind, cam):
-    from .. import gr2, scene as S
-    w, h = FIRE_KINDS[kind][:2]
-    r, u, _w = cam.basis()
-    p = np.asarray(pos, float)
-    P = np.array([p - r * w / 2, p + r * w / 2, p + r * w / 2 + u * h, p - r * w / 2 + u * h])
-    nrm = np.tile(_w, (4, 1))
-    tan = np.tile(np.append(r, 1.0), (4, 1))
-    uv = np.array([[0, 1], [1, 1], [1, 0], [0, 0]], float)
-    mesh = gr2.Mesh(name, P, nrm, tan, uv, np.array([[0, 1, 2], [0, 2, 3]]), {}, [], None, None,
-                    {"blend": 1.0, "emissive": EMISSIVE})
-    return S.Unit(name, [S.Part(name, "mapview:flame", [mesh], None, {"AlbedoTexture": flame_texture()})])
-
-
-def fire_light(name, pos, kind):
-    _w, _h, rad, power, hgt = FIRE_KINDS[kind]
-    return {"name": name, "pos": (float(pos[0]), float(pos[1]) + hgt * 0.5, float(pos[2])), "radius": rad, "atten": 2.0,
-            "color": [power * c for c in FIRE_RGB], "fire": kind}
+def effect_lights(fs, path: str, M, cache: dict) -> list:
+    """The lights of a placed effect in the game's form (fx/scene_inputs.vfx_lights: its own light renderers), run once per
+    effect file at the origin and moved to `M`."""
+    from ...fx import scene_inputs
+    if path not in cache:
+        cache[path] = scene_inputs.vfx_lights(fs, path, np.eye(4)) if fs.exists(path) else []
+    return [dict(x, pos=(M[:3, :3] @ x["pos"] + M[:3, 3]).tolist()) for x in cache[path]]
 
 
 _OBJ_INDEX = {}
@@ -136,29 +72,22 @@ def object_unit_path(fs, tables, act: int, ident: int, roots=None) -> str | None
     return p if fs.exists(p) else None
 
 
-def scene_extras(fs, pj: dict, src, fr, R, cam, fx=True, objects=True, log=None, margin=3):
-    """-> {"draws", "lights", "info"} for the range of frame `fr`."""
+def scene_extras(fs, logical: str, src, fr, R, cam, fx=True, objects=True, log=None, margin=3):
+    """-> {"draws", "lights", "effects": [(path, 4x4)], "info"} for the range of frame `fr`."""
     from .. import scene as S
-    from ..preset import trs, quat_matrix
-    draws, lights = [], []
-    info = {"fx_fire": 0, "fx_other": 0, "objects_drawn": 0, "objects_without_hd_unit": 0, "object_errors": []}
+    from ..preset import quat_matrix
+    from ...fx import scene_inputs
+    draws, lights, effects = [], [], []
+    info = {"objects_drawn": 0, "objects_without_hd_unit": 0, "object_errors": []}
+    ran = {}
+
+    def place(path, M):
+        effects.append((path, M))
+        lights.extend(effect_lights(fs, path, M, ran))
     if fx:
-        for ent in pj.get("entities", []):
-            c = {k["type"]: k for k in ent.get("components", [])}
-            vx = c.get("VfxDefinitionComponent")
-            if not vx:
-                continue
-            M = trs(c.get("TransformDefinitionComponent"))
-            x, y, z = M[:3, 3]
-            if not fr.near(x / 10.0, z / 10.0, margin, 12.0):      # on the screen (Frame.near), not a box of cells
-                continue
-            kind = fire_kind(vx.get("filename", "") + " " + ent.get("name", ""))
-            if kind is None:
-                info["fx_other"] += 1
-                continue
-            info["fx_fire"] += 1
-            draws += R.prepare(fire_card(ent.get("name", "fire"), (x, y, z), kind, cam), cam=cam, light_class="world").draws
-            lights.append(fire_light(ent.get("name", "fire"), (x, y, z), kind))
+        for _name, path, M in scene_inputs.preset_vfx(fs, logical):
+            if fr.near(M[0, 3] / 10.0, M[2, 3] / 10.0, margin, 12.0):      # on the screen (Frame.near), not a box of cells
+                place(path, M)
     if objects:
         cache = {}
         act = src.ds.act + 1
@@ -171,6 +100,8 @@ def scene_extras(fs, pj: dict, src, fr, R, cam, fx=True, objects=True, log=None,
             path = object_unit_path(fs, src.tables, act, o.id, src.roots)
             if path is None:
                 info["objects_without_hd_unit"] += 1
+                continue
+            if "skeleton_spawn" in path:             # lies hidden until its monster rises
                 continue
             if path not in cache:
                 try:
@@ -191,13 +122,8 @@ def scene_extras(fs, pj: dict, src, fr, R, cam, fx=True, objects=True, log=None,
                 info["object_errors"].append("%s: %s" % (path, repr(e)[:120]))
                 continue
             info["objects_drawn"] += 1
-            deps = " ".join(d.get("path", "") for d in (json.loads(fs.read(path).decode("utf-8-sig")).get("dependencies") or {})
-                            .get("particles", []))
-            kind = fire_kind(deps)
-            if kind:
-                top = max((float(dr.world[..., 1].max()) for dr in ud), default=2.0)
-                pos = (x, max(top - FIRE_KINDS[kind][1] * 0.5, 0.0), z)
-                draws += R.prepare(fire_card("%s-fire" % path, pos, kind, cam), cam=cam, light_class="world").draws
-                lights.append(fire_light(path, pos, kind))
+            burns = fx and "waypoint" not in path        # a waypoint's flames belong to an activated one (capture, 95032)
+            for _name, vfx, local in scene_inputs.preset_vfx(fs, path) if burns else ():
+                place(vfx, M @ local)
     info["object_errors"] = info["object_errors"][:10]
-    return {"draws": draws, "lights": lights, "info": info}
+    return {"draws": draws, "lights": lights, "effects": effects, "info": info}

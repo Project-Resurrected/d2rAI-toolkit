@@ -280,6 +280,9 @@ def material_params(material) -> dict:
                                   "WaterFlowNormalSpeed", "WaterFlowIntensity", "WaterFlowDirection",   # the flow (r4-glow)
                                   "ShoreFoamAnimationSpeed", "UseFlowTexture")
                         if k in keys and g(k) is not None}
+    if "technique" in keys and str(g("technique")) == "LavaMaterial" and "LavaConstants" in keys:   # ps_lava_p (gpu.pack_lava)
+        flat = lambda o: {k: float(o.get(k)) for k in o.f if isinstance(o.get(k), (int, float))}   # noqa: E731
+        out["lava"] = dict(flat(g("LavaConstants")), layers=[flat(x) for x in g("LavaLayerConstants") or []])
     return out
 
 

@@ -53,7 +53,7 @@ whole or as a cell range, classic and HD on the same pixels:
 | Command | What |
 |-|-|
 | `classic <map>` | the `.ds1` drawn with its `.dt1` tiles and the act palette. Layers: floor, shadow, wall, lower, roof, special, objects, labels, grid, coords, walk |
-| `hd <map>` | the preset drawn by the renderer at the game camera. Layers: terrain, decals, walls, props, prefabs, lights, fx, units, objects, grid. `--rig vis` lights it with the biome's own vis file and the preset's lights. Anti-aliasing is off by default to match the game; `--msaa 4` turns it on |
+| `hd <map>` | the preset drawn by the renderer at the game camera. Layers: terrain, decals, walls, props, prefabs, lights, fx, units, objects, grid. `--rig vis` (default) is the game's own light (below). Anti-aliasing is off by default to match the game; `--msaa 4` turns it on. `--time s` sets the scene clock, `--clip s` also writes a clip of that many seconds at the same camera, at real speed (`--fps`, `--clip-format webp\|mp4`) |
 | `sheet <map>` | classic, HD and a 50 % blend side by side |
 | `cell <map> x y` | every floor / wall / shadow dword on the cell, the tile it resolves to (file, variants, sub-tile flags), its objects and preset entities |
 | `edit init/tile/obj-*/ent-*/show` | edits on a working copy under the work folder; never game files or extracts |
@@ -63,9 +63,49 @@ Classic draw order (after ds1edit and OpenDiablo2): cell (x, y)'s floor diamond 
 pass 1 lower walls, floors, shadows; pass 2 walls; pass 3 roofs. The `.ds1` writer round-trips all 2,311 `.ds1` files of
 D2R byte for byte.
 
-Not drawn: tile-mask path edges, grass and clutter, particles other than fire (fire is an emissive card with its
-light), the wall fade in front of the player, shadows, spot-light cones, monsters in HD. Classic: animated tiles show
-frame 0, light is the palette at full brightness, units are markers.
+**Map light.** The biome's day vis file (directional lights with bit 1, exposure, bloom, grading LUT), its image light as SH,
+and every point and spot light of the preset, its prefabs and its effects, each with the game's falloff, cone and specular
+weight (`fx/lighting.py`, the light checked against captures for units and ground). A preset light is `power / (4 pi)`; it
+falls off as `max(1 - (d / r)^attenuation, 0)^2 / (1 + 0.0929 d^2)`. Nothing here is fitted per map. An API render takes
+`player=(cell x, y)` for the player's light.
+
+In levels whose `lvlprest` rows have `Outdoors` 0 (sewers, tombs, caves) the ambient is multiplied by the light radius (the
+sum of the local lights, `fx/lighting.light_radius`), so what no light reaches is black; the viewer does this once a player
+is set. Every lit shader adds half the squared change of the normal per pixel to its highlight's alpha.
+
+Wet stone against a capture of `act2/sewer/sewnwtheme` (build 95032): the streaks under the braziers have mean luma 54, 46 and
+49 against the game's 58, 45 and 51, pillars 17 and 29 against 22 and 27. The player's own glint on the paving is brighter
+than in the game (95th percentile 90 against 60).
+
+**The game's vignette.** The game multiplies the exposed scene by a screen vignette (`ps_create_vignette_p`,
+`data/hd/global/textures/vignette/vignette.texture`): 1 in the middle, 0.7 about 60 % of the way out, 0.4 at the left and
+right edges, 0.26 in the corners. A map render has none, so it looks like the middle of a game screen everywhere.
+The game's bloom is a fixed number of pixels wide; on a map
+drawn smaller than the game the viewer narrows it, so the glow reaches as far across the ground as in the game.
+To compare with a capture use `--screen X,Y`: one 1920 x 1080 game screen with the player at that cell, their light and the vignette.
+
+**Lava** (`LavaMaterial`) is the game's `ps_lava_p` ported from its bytecode ([hd-graphics.md](hd-graphics.md#lava)); it has no
+tuned number. Checked against a 1080p capture of the River of Flame (build 95032) at the same camera, player and place in the
+level: lava in the middle of the screen (213, 158, 44) against the game's (210, 151, 42), the dimmed sides 10-20 % brighter
+than the game's, rock equal at every percentile, and the picture changes with time at the game's rate (correlation at lags
+0.1 to 3 s within 0.003). A modded surface on
+two more screens: bright share (luma over 128) 0.31 against 0.27 and 0.65 against 0.66, mean luma 85 against 84 and 145
+against 154. The pattern depends on where the room lies in its level (it repeats every 125 units), so a room
+rendered alone shows another part of the same pattern.
+
+**Effects.** The placed particle effects (fires, smoke, lava glow and splash, drips, flies) of the preset, its prefabs and
+its objects run in the effects VM on the scene clock and are drawn by the effects renderer (`mapview/effects.py`). Copies of
+one effect share a few simulations. A waypoint is shown as not yet used, without its flames. **Water** (`WaterMaterial`) goes
+the same way, because `ps_water_p` needs the finished scene's depth under the surface: it is drawn before the effects, lit by
+the map's lights, and moves in clips. Lit smoke comes out greyer than the game's over lava.
+
+Speed: the first render of a map opens the CASC once for its models and once for their textures. Later runs use the CASC cache,
+which also remembers names the build does not have, and parsed models (`<work>/mapview/_meshes`, 1 GB at most). A stock
+River of Flame room (15 x 15 cells at 0.8, 249 effects) takes about 25 s warm (`--layers` without `fx`: 11 s).
+
+Not drawn: tile-mask path edges, grass and clutter, the biome's screen effect (drifting ash and embers), the ground decals of
+effects, the wall fade in front of the player, shadows, ambient occlusion, monsters in HD. Classic: animated
+tiles show frame 0, light is the palette at full brightness, units are markers.
 
 ## Game camera and light
 

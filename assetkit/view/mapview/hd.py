@@ -8,11 +8,12 @@ assetkit.view.casc).
 
 Layers: terrain (the baked terrain.model, one biome layer projected from above: preset.py), walls (entities and prefab
 placements with a WallTransparencyComponent), props (other model entities), prefabs (other prefab members), lights (the
-preset's point lights, nearest 8 to the frame's centre: the renderer's limit), objects (.ds1 object markers drawn as in
-the classic overlay). Placements whose origin lies more than MARGIN cells outside the range are skipped (the terrain never).
+preset's and its effects' lights, 32 per draw), objects (.ds1 object markers drawn as in the classic overlay). Placements
+whose origin lies more than MARGIN cells outside the range are skipped (the terrain and lava or water that reaches in never).
 
-Not drawn: decals (DecalDefinitionComponent, TerrainDecal/Stamp), particles (Vfx), the biome's per-tile layer blend and
-grass, spot lights, physics; the light is assetkit's `game` rig (not the biome's vis file), preset light power is uncalibrated.
+Light (rig vis): the game's own (game_rig). The placed effects run on the
+scene clock (effects.py). Not drawn: the biome's per-tile layer blend and
+grass, physics, shadows.
 """
 from __future__ import annotations
 
@@ -20,13 +21,14 @@ import math
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
 from .. import camera, preset
-from .frame import Frame
+from .frame import SCREEN_SCALE, Frame
 
 HD_LAYERS = ("terrain", "decals", "walls", "props", "prefabs", "lights", "fx", "units", "objects", "grid")
 DEFAULT_HD = {"terrain", "decals", "walls", "props", "prefabs", "lights", "fx", "units"}
@@ -36,12 +38,11 @@ MARGIN_BELOW = 12   # cells below a crop on the screen: a tall wall or building 
 # next 16 x 16 cells, so a crop keeps those whose pivot lies up to 16 cells before it
 CHUNK_MODEL = re.compile(r"/(wallsprite/m/[^/]+/rock_|flat/[^/]+/paint_)[^/]*\.model$", re.I)
 CHUNK_REACH = 16 * 10.0
+SURFACE_MODEL = re.compile(r"water|river|lava|liquid|flow", re.I)   # may cover a room from a pivot in its corner: culled by its box
 LIGHT_GAIN = 1.0 / 400.0      # preset power -> renderer colour scale with the old `game`/`default` rigs (uncalibrated)
-VIS_LIGHT_GAIN = 0.01         # with the map's own vis rig: preset light colour x power x this (calibrated on cathy3 4K captures)
+VIS_LIGHT_GAIN = 0.01         # fx/context.scene's lights: preset light colour x power x this (calibrated on cathy3 4K captures)
 WORLD_MASK = 1                # lightMask bit of the environment in the vis files (global key 9, fill/back 1; preset lights 1)
 AMBIENT = 0.004               # world ambient (the IBL's share) per unit of the vis file's iblIntensity, grey (calibrated, cathy3)
-PLAYER_LIGHT = 10.0           # the player's light radius in sub-tiles for --player (a fresh character; calibrated)
-PLAYER_GAIN = 0.15            # x playerUnitLightPower x characterBrightnessFactor (calibrated, cathy3)
 _R = []                       # one wgpu Renderer per process (textures cached across renders)
 _FS = {}
 
@@ -131,12 +132,24 @@ def release():
     gc.collect()
 
 
-def select(sc, fr: Frame, layers: set, cull: bool = True):
+def ground_box(fs, model: str):
+    """[(x, z)] corners of a model's box on the ground, model space; None when it cannot be read."""
+    from .. import scene as S
+    try:
+        pos = np.concatenate([m.pos for m in S._load_meshes(fs.read(S._model_path(fs, model, 0)))[0]])
+    except (OSError, KeyError, ValueError):
+        return None
+    (x0, _y0, z0), (x1, _y1, z1) = pos.min(0), pos.max(0)
+    return [(x, z) for x in (x0, x1) for z in (z0, z1)]
+
+
+def select(sc, fr: Frame, layers: set, cull: bool = True, fs=None):
     """The placements of the layers that can show in the frame. Culled on the screen, not in a box of cells: a crop's
     rectangle on the screen covers cells far outside its own cell range (screen x follows x - y). A placement's ground
     point (a merged chunk: the corners of its 16 x 16 cells) must lie within the frame widened by MARGIN cells to the
-    sides and above, and MARGIN_BELOW cells below (a tall wall standing below the frame reaches up into it)."""
-    keep = []
+    sides and above, and MARGIN_BELOW cells below (a tall wall standing below the frame reaches up into it). With `fs`, a
+    lava or water model whose pivot lies outside is kept when its box reaches the frame."""
+    keep, boxes = [], {}
     for p in sc.placements:
         if p.kind == "terrain":
             if "terrain" in layers:
@@ -150,7 +163,15 @@ def select(sc, fr: Frame, layers: set, cull: bool = True):
         if cull:
             reach = CHUNK_REACH / 10.0 if CHUNK_MODEL.search(p.model or "") else 0.0   # a chunk reaches 16 cells on
             if not fr.near(float(p.matrix[0, 3]) / 10.0, float(p.matrix[2, 3]) / 10.0, MARGIN, MARGIN_BELOW, reach):
-                continue
+                if fs is None or not SURFACE_MODEL.search(p.model or "") or not p.model.lower().endswith(".model"):
+                    continue
+                if p.model not in boxes:
+                    boxes[p.model] = ground_box(fs, p.model)
+                M = p.matrix
+                pts = [((M[0, 0] * x + M[0, 2] * z + M[0, 3]) / 10.0, (M[2, 0] * x + M[2, 2] * z + M[2, 3]) / 10.0)
+                       for x, z in boxes[p.model] or ()]
+                if not pts or not fr.near_points(pts, 0.0, 0.0):
+                    continue
         keep.append(p)
     return keep
 
@@ -185,41 +206,33 @@ def preset_lights(fs, logical: str, gain: float = LIGHT_GAIN):
     return out
 
 
-def _vis_component(fs, logical) -> dict:
-    try:
-        for e in preset._read_json(fs, logical).get("entities", []):
-            for c in e.get("components", []):
-                if c.get("type") == "VisualDataComponent":
-                    return c
-    except (OSError, FileNotFoundError, ValueError):
-        pass
-    return {}
+def game_rig(fs, biome_logical: str, logical: str, player=None, fires=(), inside=False):
+    """The game's light for a map (fx/lighting.GameLighting): the biome's day vis file and image light, the preset's point
+    and spot lights and the placed effects' (`fires`), each with its own falloff, cone and specular weight, the player's
+    light when `player` = (cell x, y), the game's exposure, bloom and post LUT. `inside`: the ambient fades away from the
+    local lights (levels whose lvlprest rows say Outdoors 0), only with a player: a map alone keeps it everywhere."""
+    from ...fx import lighting, scene_inputs
+    biome = biome_logical.replace("\\", "/").split("env/biome/")[-1].removesuffix(".json")
+    feet = None if player is None else (player[0] * 10.0, 0.0, player[1] * 10.0)
+    L = lighting.for_biome(fs, biome, "day", feet, (scene_inputs.preset_lights(fs, logical) if logical else []) + list(fires))
+    rg = L.rig(WORLD_MASK)
+    pts = tuple({"name": p["name"], "pos": tuple(p["pos"]), "radius": float(p["radius"]), "color": list(p["color"]),
+                 "atten": -abs(float(p["exp"])), "specular": float(p.get("specular", 1.0)),
+                 **({"spot": p["spot"]} if "spot" in p else {})} for p in L.scene_points())
+    # no shadow maps, no AO (20 s on the CPU for a room) and no unit value curve on the world's models
+    g = rg.light.game
+    return replace(rg, light=replace(rg.light, points=pts, shadow={}, game=dict(
+        g, value={"on": False}, ao=False, ibl=dict(g.get("ibl") or {}, near_lights=bool(inside and player))))), L
 
 
-def vis_rig(fs, biome_logical: str | None, prefer: str = "day"):
-    """assetkit's game rig from the biome's own visual data file (data/hd/env/vis), for environment models (lightMask 19);
-    None without one. The file is copied to MAPVIEW_OUT/_vis/ (rig.from_vis reads a path)."""
-    from .. import rig as rigmod
-    if not biome_logical:
-        return None, None
-    try:
-        b = preset._read_json(fs, biome_logical)
-    except (OSError, FileNotFoundError, ValueError):
-        return None, None
-    names = [v.get("visualDataFilename") for v in b.get("visualDataFilenames") or [] if v.get("visualDataFilename")]
-    if not names:
-        return None, None
-    pick = next((n for n in names if prefer in n.lower()), names[0])
-    try:
-        data = fs.read(pick)
-    except (OSError, FileNotFoundError):
-        return None, pick
-    from .api import DEFAULT_OUT
-    out = Path(os.environ.get("MAPVIEW_OUT") or DEFAULT_OUT) / "_vis"
-    out.mkdir(parents=True, exist_ok=True)
-    f = out / pick.replace("/", "_")
-    f.write_bytes(data)
-    return rigmod.from_vis(str(f), light_mask=WORLD_MASK), pick
+def vignette(fs, size):
+    """(H, W, 1): the game's screen vignette (ps_create_vignette_p samples this texture over the whole 16:9 screen): 1 in
+    the middle, 0.26 in the corners, on the exposed scene before the post LUT."""
+    from PIL import Image
+    from ...formats import d2r_texture as T
+    fmt, w, h, mips = T.parse_texture(fs.read("data/hd/global/textures/vignette/vignette.texture"))
+    a = Image.fromarray(np.asarray(T.decode(fmt, w, h, mips[0]))[..., 0]).convert("F").resize(size, Image.BICUBIC)
+    return np.clip(np.asarray(a) / 255.0, 0.0, 1.0)[..., None]
 
 
 K_4K = 40.73          # px per world unit at 3840x2160 (camera.K_1600x900 x 2.4; the 4K capture calibration)
@@ -262,9 +275,10 @@ def view_box(fr: Frame, cam, top: float = 40.0):
 
 
 def render(src, fr: Frame, layers=None, preset_path=None, roots=None, work_data=None, el=None, az=None, rig="vis", ss=1,
-           log=None, light_gain=None, player=None, pass_name="lit", msaa=1):
+           log=None, light_gain=None, player=None, pass_name="lit", msaa=1, t=0.0, frames=()):
     """-> (PIL RGBA image, info). Default angles: pixel-aligned with the classic frame; other angles (orbit): the frame's
-    cells fitted into an image of about the same size."""
+    cells fitted into an image of about the same size. t: the scene clock in seconds (Prepared.time); frames: more times,
+    drawn with the same camera over black into info["frames"] (RGBA arrays)."""
     from PIL import Image
     from .. import rig as rigmod
     t0 = time.time()
@@ -276,6 +290,8 @@ def render(src, fr: Frame, layers=None, preset_path=None, roots=None, work_data=
     # and below 1:1 no texture side over 2048: a 4x atlas's texel is then still under half a screen pixel (moskvich whole
     # map at 0.4x: 9 GB with the full 4096 x 8192 atlases)
     scene_mod.MAX_TEX_SIDE = 2048 if fr.scale < 1.0 else None
+    from .api import DEFAULT_OUT
+    scene_mod.MESH_CACHE = DEFAULT_OUT / "_meshes"
     specs = roots_for(src.source, work_data, roots)
     fs = fs_for(specs)
     logical = find_preset(fs, src.key, src.source, preset_path)
@@ -286,7 +302,7 @@ def render(src, fr: Frame, layers=None, preset_path=None, roots=None, work_data=
                                 % (src.key, src.key, specs))
     sc = preset.build_scene(fs, logical)
     pj = preset._read_json(fs, logical)
-    pl = select(sc, fr, layers)
+    pl = select(sc, fr, layers, fs=fs)
     terr = [p for p in pl if p.kind == "terrain"]
     pl = [p for p in pl if p.kind != "terrain"]
     sc2 = replace(sc, placements=pl, lights=[])
@@ -316,16 +332,16 @@ def render(src, fr: Frame, layers=None, preset_path=None, roots=None, work_data=
         arrays = gnd.arrays(R)
         p3, p4 = gnd.p3p4()
         if terr:
-            for t in terr:
+            for tp in terr:
                 try:
-                    unit = S_.load_unit(fs, t.model)
+                    unit = S_.load_unit(fs, tp.model)
                 except (OSError, FileNotFoundError, KeyError, ValueError) as e:
-                    info.setdefault("notes", []).append("terrain %s not loaded (%s)" % (t.model, e))
+                    info.setdefault("notes", []).append("terrain %s not loaded (%s)" % (tp.model, e))
                     continue
                 for part in unit.parts:
                     for m in part.meshes:
-                        P = m.pos @ t.matrix[:3, :3].T + t.matrix[:3, 3]
-                        Nn = m.nrm @ t.matrix[:3, :3].T
+                        P = m.pos @ tp.matrix[:3, :3].T + tp.matrix[:3, 3]
+                        Nn = m.nrm @ tp.matrix[:3, :3].T
                         Nn /= np.maximum(np.linalg.norm(Nn, axis=1, keepdims=True), 1e-9)
                         prep.draws.append(R.terrain_draw(P, Nn, m.tan, m.uv, m.tris, arrays, p3, p4))
         else:
@@ -342,46 +358,74 @@ def render(src, fr: Frame, layers=None, preset_path=None, roots=None, work_data=
         for unit in dus:
             prep.draws += R.prepare(unit, None, 0.0, 0.0, cam, light_class="world").draws
         info["decals"] = dict(dn, drawn=len(dus))
-    extra_pts = []
+    extra_pts, placed = [], []
     if "fx" in layers or "units" in layers:
-        ux = U.scene_extras(fs, pj, src, fr, R, cam, fx="fx" in layers, objects="units" in layers, log=log)
+        ux = U.scene_extras(fs, logical, src, fr, R, cam, fx="fx" in layers, objects="units" in layers, log=log)
         prep.draws += ux["draws"]
-        extra_pts = ux["lights"]
+        extra_pts, placed = ux["lights"], ux["effects"]
         info["units"] = ux["info"]
     info["texel_density"] = texel_density(prep, cam)
     if rig == "vis":
-        rg, vis = vis_rig(fs, gnd.ground_biome if gnd else (G._biome_path(sc.biome) if sc.biome else None))
-        if rg is None:
-            rg = rigmod.resolve("game")
-            info.setdefault("notes", []).append("no vis file for the biome: the generic game rig")
-        info["vis"] = vis
-        gain = VIS_LIGHT_GAIN if light_gain is None else light_gain
-        vd = _vis_component(fs, vis) if vis else {}
-        amb = AMBIENT * float(vd.get("iblIntensity", 1.0))
-        rg = replace(rg, light=replace(rg.light, ambient=(amb, amb, amb), env_col=(amb, amb, amb)))
-        if player is not None:
-            px, pz = player[0] * 10.0, player[1] * 10.0         # cell coordinates (fractions: the exact spot)
-            rad = PLAYER_LIGHT * 2.0 * float(vd.get("playerUnitLightDistanceScaler", 1.333))
-            pw = float(vd.get("playerUnitLightPower", 2125.0)) * float(vd.get("characterBrightnessFactor", 0.4)) * PLAYER_GAIN
-            extra_pts = list(extra_pts) + [{"name": "player", "pos": (px, rad * 0.5, pz), "radius": rad,
-                                            "atten": float(vd.get("playerUnitLightAttenuation", 5.5)),
-                                            "color": [pw / gain] * 3}]
-            info["player_light"] = {"cell": list(player), "radius": rad, "power": pw}
-    else:
+        biome = gnd.ground_biome if gnd else (G._biome_path(sc.biome) if sc.biome else None)
+        try:
+            rg, L = game_rig(fs, biome, logical if "lights" in layers else None, player, extra_pts if "lights" in layers else (),
+                             all(r.get("Outdoors") == "0" for r, _l, _m in rows) if (rows := src.tables.usage(src.key)) else False)
+            info["vis"] = L.sources["vis"][0]
+            info["lights"] = {"local": len(rg.light.points), "from_effects": len(extra_pts), "per_draw_max": gpu_.MAX_POINTS}
+        except (OSError, KeyError, ValueError, AttributeError) as e:
+            rig = "game"
+            info.setdefault("notes", []).append("no vis file for the biome (%s): the generic game rig" % e)
+    if rig != "vis":
         rg = rigmod.resolve(rig)
-        gain = LIGHT_GAIN if light_gain is None else light_gain
-    pts = []
-    if "lights" in layers:
-        allp = preset_lights(fs, logical, gain) + [dict(p, color=[c * gain for c in p["color"]]) for p in extra_pts]
-        pts = allp
-        info["lights"] = {"preset_lights": len(allp) - len(extra_pts), "fx_object_lights": len(extra_pts),
-                          "gain": gain, "per_draw_max": gpu_.MAX_POINTS}
-    rg = replace(rg, light=replace(rg.light, floor_clip=0.0, points=tuple(rg.light.points) + tuple(pts)))
-    if prep.draws:
-        arr = R.render(prep, cam, size, origin, pass_name, None, pass_name == "lit", ss, None, None,
-                       rig=rg if pass_name == "lit" else None)
-    else:
-        arr = np.zeros((size[1], size[0], 4), np.uint8)
+        pts = preset_lights(fs, logical, LIGHT_GAIN if light_gain is None else light_gain) if "lights" in layers else []
+        info["lights"] = {"preset_lights": len(pts), "per_draw_max": gpu_.MAX_POINTS}
+        rg = replace(rg, light=replace(rg.light, points=tuple(rg.light.points) + tuple(pts)))
+    rg = replace(rg, light=replace(rg.light, floor_clip=0.0))
+
+    if rg.game_bloom():         # its glow is so many pixels wide at the game's zoom: keep that reach on a smaller map
+        rg = replace(rg, post=dict(rg.post, bloom=dict(rg.post["bloom"], shrink=round(math.log2(max(SCREEN_SCALE / fr.scale, 1.0))))))
+    if fr.screen:
+        try:
+            rg = replace(rg, post=dict(rg.post, vignette=vignette(fs, size)))
+        except (OSError, FileNotFoundError, ValueError) as e:
+            info.setdefault("notes", []).append("no vignette (%s)" % e)
+    lit = rg if pass_name == "lit" else None
+    prep.still = True
+
+    mfx = None
+    if lit is not None:
+        from .effects import MapEffects, water_draws
+        water = water_draws(prep)
+        if placed or water:
+            mfx = MapEffects(R, fs, cam, rg, placed, water)
+            info["effects"] = {"placed": len(placed), "drawn": mfx.drawn, "water": len(water)}
+
+    def draw(at):
+        prep.time = float(at)
+        return R.render(prep, cam, size, origin, pass_name, None, lit is not None, ss, rig=lit, linear=True,
+                        overlay=mfx.overlay(at) if mfx else None)
+
+    def encode(a, over_black):
+        """8-bit RGBA; what the map does not cover stays black (no bloom halo there), transparent unless `over_black`."""
+        cover = np.round(np.clip(a[..., 3], 0.0, 1.0) * 255.0).astype(np.uint8)
+        a[..., 3] = 1.0
+        out = gpu_.to_uint8(a, pass_name, None, lit and lit.encode)
+        out[cover == 0] = 0
+        out[..., 3] = 255 if over_black else cover
+        return out
+
+    def shots(times, over_black=False):
+        """RGBA frames; the encode (bloom, post LUT) takes far longer than the draw, so it runs on a few threads."""
+        if not prep.draws and mfx is None:
+            return [np.zeros((size[1], size[0], 4), np.uint8) for _ in times]
+        n, out = max(1, min(4, (os.cpu_count() or 2) // 2)), []
+        with ThreadPoolExecutor(n) as ex:
+            for k in range(0, len(times), n):
+                out += ex.map(lambda a: encode(a, over_black), [draw(x) for x in times[k:k + n]])
+        return out
+    arr = shots([t])[0]
+    if frames:
+        info["frames"] = shots(list(frames), True)
     img = Image.fromarray(arr, "RGBA")
     if "objects" in layers or "grid" in layers:
         if default_view:
@@ -391,12 +435,12 @@ def render(src, fr: Frame, layers=None, preset_path=None, roots=None, work_data=
             classic.overlay(img, src, fr, opt)
         else:
             info.setdefault("notes", []).append("object / grid overlays are drawn only at the game angles")
-    info.update({"size": list(size), "origin_px": list(origin), "camera": {"el": el, "az": az, "k": cam.k},
+    info.update({"time": float(t), "size": list(size), "origin_px": list(origin), "camera": {"el": el, "az": az, "k": cam.k},
                  "placements": len(pl), "placements_in_preset": len(sc.placements), "draws": len(prep.draws),
                  "skipped_components": sc.skipped, "biome": sc.biome,
-                 "notes": info.get("notes", []) + list(prep.notes[:20]) +
-                 ["approximate: ground splat (no path masks, grass, clutter), decals flat on the ground, fire effects as "
-                  "glow cards, spot lights as points; light rig %s" % rig],
+                 "notes": info.get("notes", []) + list(prep.notes[:20]) + (sorted(set(mfx.notes + mfx.fxr.notes))[:20] if mfx else []) +
+                 ["approximate: ground splat (no path masks, grass, clutter), decals flat on the ground, "
+                  "no shadows; light rig %s" % rig],
                  "seconds": round(time.time() - t0, 2), "adapter": dict(getattr(R.adapter, "info", {}) or {})})
     if log:
         log("hd %s: %dx%d px, %d placements, %.1f s" % (src.key, size[0], size[1], len(pl), info["seconds"]))
