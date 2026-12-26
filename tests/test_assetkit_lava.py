@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 from unittest.mock import patch
 
 try:
@@ -101,6 +102,15 @@ class GameScreen(unittest.TestCase):
         np.testing.assert_allclose(fr.px(16, 18), (960, 525))
         np.testing.assert_allclose(np.subtract(fr.px(17, 18), fr.px(16, 18)), (144, 72))      # the 1080p capture's cell step
         self.assertEqual((fr.x0, fr.y0, fr.x1, fr.y1), (9, 11, 23, 23))                       # its corners, cut to the map
+
+    def test_command_line(self):
+        from assetkit.view.mapview import api, cli
+        with mock.patch.object(api, "render_hd", return_value={}) as hd, mock.patch.object(api, "render_sheet", return_value={}) as sheet, \
+                mock.patch("builtins.print"):
+            cli.main(["hd", "act1/x", "--screen", "3,4.5"])
+            cli.main(["sheet", "act1/x"])
+        self.assertEqual(hd.call_args.kwargs["screen"], (3.0, 4.5))
+        self.assertNotIn("screen", sheet.call_args.kwargs)
 
     def test_vignette_dims_scene_and_bloom_before_the_tone(self):
         from assetkit.view import rig

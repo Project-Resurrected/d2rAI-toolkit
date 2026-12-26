@@ -53,11 +53,12 @@ def build_parser(prog="python -m assetkit.view map"):
     c.add_argument("--isolate", action="store_true", help="draw only the range's cells")
     c.add_argument("--grid-every", type=int, default=5)
     c.add_argument("--light", type=float, default=1.0)
-    _hd_args(sub.add_parser("hd", help="HD render of the D2R preset"))
+    h = sub.add_parser("hd", help="HD render of the D2R preset")
+    _hd_args(h)
+    h.add_argument("--screen", type=lambda v: tuple(float(x) for x in v.split(",", 1)), default=None, metavar="X,Y",
+                   help="one 1920x1080 game screen with the player at this cell: their light and the vignette, to compare with a capture")
     s = sub.add_parser("sheet", help="classic | HD side by side")
     _hd_args(s)
-    s.add_argument("--screen", type=lambda v: tuple(float(x) for x in v.split(",", 1)), default=None, metavar="X,Y",
-                   help="one 1920x1080 game screen with the player at this cell: their light and the vignette, to compare with a capture")
     s.add_argument("--classic-layers", default=None)
     ce = sub.add_parser("cell", help="cell info (JSON)")
     _common(ce, cells=False)
