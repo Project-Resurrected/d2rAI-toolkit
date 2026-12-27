@@ -29,6 +29,8 @@ inline constexpr int SeenSlots = 32;
 inline constexpr DWORD WriterWaitMs = 500;     // how long a faulting thread waits for its line
 inline constexpr DWORD StillRunningAfterMs = 3000;  // quiet this long after a fault: say the game is still running
 inline constexpr ULONGLONG RepeatLogMs = 60000;  // the same fault logs again after this long
+inline constexpr DWORD StopWaitMs = 1000;  // how long Remove waits for the writer, then for running callbacks
+inline constexpr DWORD ProbeCode = 0xE0436750;  // our own exception, raised by StillCalled
 
 struct Fault {
 	DWORD code;
@@ -56,6 +58,9 @@ inline uint64_t g_seen[SeenSlots] = {};
 inline ULONGLONG g_seenAt[SeenSlots] = {};  // when each g_seen fault last logged
 inline int g_seenNext = 0;
 inline std::atomic<uint32_t> g_repeats{0};
+inline std::atomic<bool> g_stopping{false};
+inline std::atomic<bool> g_probed{false};
+inline std::atomic<int> g_callbacks{0};  // threads inside Handler
 
 inline auto Fatal(DWORD code) noexcept -> bool {
 	return code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_ILLEGAL_INSTRUCTION || code == EXCEPTION_PRIV_INSTRUCTION ||
@@ -135,9 +140,22 @@ inline auto WINAPI Writer(LPVOID) noexcept -> DWORD {
 	}
 }
 
+struct CallbackCount {
+	CallbackCount() noexcept { g_callbacks.fetch_add(1); }
+	~CallbackCount() { g_callbacks.fetch_sub(1); }
+};
+
 inline auto CALLBACK Handler(EXCEPTION_POINTERS* info) noexcept -> LONG {
-	if (info == nullptr || info->ExceptionRecord == nullptr || info->ContextRecord == nullptr || !Fatal(info->ExceptionRecord->ExceptionCode) ||
-	    GetCurrentThreadId() == g_writerId.load() || g_busy.test_and_set()) {
+	const CallbackCount running;
+	if (info == nullptr || info->ExceptionRecord == nullptr || info->ContextRecord == nullptr) {
+		return EXCEPTION_CONTINUE_SEARCH;
+	}
+	if (info->ExceptionRecord->ExceptionCode == ProbeCode) {
+		g_probed.store(true);
+		return EXCEPTION_CONTINUE_SEARCH;
+	}
+	if (g_stopping.load() || !Fatal(info->ExceptionRecord->ExceptionCode) || GetCurrentThreadId() == g_writerId.load() ||
+	    g_busy.test_and_set()) {
 		return EXCEPTION_CONTINUE_SEARCH;
 	}
 	const EXCEPTION_RECORD* e = info->ExceptionRecord;
@@ -170,14 +188,44 @@ inline auto CALLBACK Handler(EXCEPTION_POINTERS* info) noexcept -> LONG {
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 
+// True while Windows still calls Handler. RemoveVectoredExceptionHandler returns at once, but the handler stays in the list,
+// for new exceptions too, until every call that had started is back in ntdll (seen on Windows 11 26300).
+inline auto StillCalled() noexcept -> bool {
+	g_probed.store(false);
+	__try {
+		RaiseException(ProbeCode, 0, 0, nullptr);
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+	}
+	return g_probed.load();
+}
+
+// Call before the plugin unloads: waits for the writer and for running callbacks. When one is stuck (the writer in a stalled
+// log), the handles stay open and the DLL stays loaded for it; nothing is logged about that, as the log is what hangs.
 inline void Remove() noexcept {
+	g_stopping.store(true);
 	if (g_handler != nullptr) {
 		RemoveVectoredExceptionHandler(g_handler);
 		g_handler = nullptr;
 	}
+	bool writerDone = true;
 	if (g_thread != nullptr) {
 		SetEvent(g_stop);
-		WaitForSingleObject(g_thread, 1000);
+		writerDone = WaitForSingleObject(g_thread, StopWaitMs) == WAIT_OBJECT_0;
+	}
+	if (g_done != nullptr) {
+		SetEvent(g_done);  // a callback still waiting gets no line any more
+	}
+	bool called = StillCalled() || g_callbacks.load() != 0;
+	for (DWORD waited = 0; called && waited < StopWaitMs; waited += 10) {
+		Sleep(10);
+		called = StillCalled() || g_callbacks.load() != 0;
+	}
+	if (!writerDone || called) {
+		HMODULE self = nullptr;
+		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, reinterpret_cast<LPCWSTR>(&Handler), &self);
+		return;
+	}
+	if (g_thread != nullptr) {
 		CloseHandle(g_thread);
 		g_thread = nullptr;
 	}
@@ -187,10 +235,16 @@ inline void Remove() noexcept {
 			*h = nullptr;
 		}
 	}
+	g_writerId.store(0);
+	g_busy.clear();  // the writer can stop before it took the last fault
+	g_stopping.store(false);
 }
 
 inline void Install(const char* version, uintptr_t exeBase) noexcept {
-	if (g_handler != nullptr) {
+	if (g_handler == nullptr && g_thread != nullptr) {
+		Remove();  // an earlier stop left a stuck writer
+	}
+	if (g_handler != nullptr || g_thread != nullptr) {
 		return;
 	}
 	std::snprintf(g_version, sizeof(g_version), "%s", version);
