@@ -933,7 +933,8 @@ What went wrong in real test runs.
   loaded again, and a 0-durability item has its stats switched off. Spawn fresh items after every load and hover them
   before the test. This also means a reload test of spawned gear tests nothing.
 - **A held cursor item** (tinted inventory cells) blocks tooltips and the next click. Open the inventory and run
-  `game_ctl cursor` before each click (it prints held, empty or unknown); a shot never proves an empty cursor. An unidentified item cannot be equipped: `cheat idall`.
+  `game_ctl cursor` before each click (it prints held, empty or unknown, and why it is unknown; the grid is measured for a
+  16:9 window with 10 x 8 full-size cells); a shot never proves an empty cursor. An unidentified item cannot be equipped: `cheat idall`.
 - **`cheat item` and `cheat gold` do not work** as the item or gold source. Use `cheat spawn <code>,inv 0` and
   `cheat uniques <row>`, with codes and rows from the installed mod's built tables
   ([cheat-commands.md](../knowledge/cheat-commands.md)). Turn debug on with `debug_mode` first (`debug mode` toggles it, so it can turn it off); `goto` is typed without the `cheat` prefix.
