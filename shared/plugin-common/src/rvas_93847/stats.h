@@ -15,7 +15,8 @@ inline constexpr int DrCapValueOffset = 6;
 
 // --- Stats ---------------------------------------------------------------------------------------------------------
 inline constexpr uint64_t UnitStat = 0x2f5020;         // (unit, stat, param) -> value (stat with a parameter/layer)
-inline constexpr uint64_t UnitStatNoParam = 0x2f5c60;  // (unit, stat) -> value
+// (unit, stat, layer) -> value: looks up stat << 16 | layer from r8w, and every D2R caller zeroes r8d first
+inline constexpr uint64_t UnitStatNoParam = 0x2f5c60;
 inline constexpr uint64_t SetUnitStat = 0x2f7d10;  // (unit, stat, value, layer)
 inline constexpr uint64_t UnitBaseStat = 0x2f48c0;  // (unit, stat, layer) -> the value on the unit's base list
 inline constexpr uint64_t UnitMaxLife = 0x2f4d20;  // (unit) -> max life, 1/256

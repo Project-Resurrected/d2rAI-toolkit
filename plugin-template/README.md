@@ -189,7 +189,8 @@ D2R 3.3 uses slots up to 171, so **slots 172-190 are free**.
    - Fill a `d2r::MissileParams` and call `createMissile`.
    - Fill a `d2r::SummonParams` and call `summonPet`, then `setPetLevel`, `petSkillStats` and `addPetToParty`, as
      D2R's own summons do.
-   - Use `unitStat` / `unitStatNoParam` for stats, and `api.unitSeed` + `d2r::RandomBelow` for D2's RNG.
+   - Use `unitStat` / `unitStatNoParam` for stats (their last argument is the layer, 0 for a plain stat), and
+     `api.unitSeed` + `d2r::RandomBelow` for D2's RNG.
    - Call `setUnitSkillFlag(unit, 1)` first, like D2R's own do functions.
    - Add the entry of every `d2r::api` function you call (`&d2r::sig::SummonPet`, ...) to `Uses` in the same file:
      the part is gated on them.
