@@ -36,6 +36,8 @@ testing.md, release.md, distribution.md and downloader.md, and the method in ai-
    points, 98 skill points).
 8. **Ask the human before** anything public, paid or destructive (publishing, making a repo public, force-push,
    deleting saves or branches, spending money, touching their real game install). Never ask for secrets in chat.
+9. **Never `sleep` to wait.** Run it in the foreground with a timeout above its duration, or in the background and act on its
+   exit notice.
 
 ## Consumer guide
 What the toolkit offers, where, and the craft rules a mod follows (data before code, start from vanilla, build and
