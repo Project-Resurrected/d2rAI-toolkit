@@ -81,7 +81,7 @@ ids and offsets as in the table above, class at unit +0x04, id at +0x08, mode at
 |---|---|---|
 | `0x2f5020` | (unit, stat, layer) -> i32 | total stat value (thunk) |
 | `0x2f48c0` | (unit, stat, layer) -> i32 | base value (`stat(...).base`) |
-| `0x2f5c60` | (unit, stat) -> i32 | value without layer (mode 2; D2R's IAS read) |
+| `0x2f5c60` | (unit, stat, layer) -> i32 | reads the layer from r8w; D2R's callers pass 0 (mode 2; D2R's IAS read) |
 | `0x2f5e80` | | stat compare helper used by cube conditions |
 | `0x2f7d10` | (unit, stat, value, layer) | set stat |
 | `0x2f34f0` | (unit, stat, value, layer) | add stat |
