@@ -169,13 +169,21 @@ def wait_log(path: str, needle: str, timeout: float = 90, offset: int = 0, sleep
 # gets the same green fill. The shot line therefore cannot settle it; `game_ctl cursor` probes an empty cell.
 GRID = (0.66, 0.42, 0.92, 0.79)  # the inventory grid, fractions of the window
 GRID_FULL = (0.6604, 0.424, 0.9156, 0.787)  # exactly the 10 x 8 cells
+GRID_ASPECT = 16 / 9  # the window shape both were measured in; the panel sits elsewhere in any other
 HIGHLIGHT_MIN = 0.004  # share of the grid that must be green (one cell is about 1.2%)
+
+
+def grid_measured(img: "Image") -> bool:
+    return abs(img.width / img.height - GRID_ASPECT) < 0.01
 
 
 def empty_block(img: "Image", cols: int = 2, rows: int = 4) -> tuple[float, float] | None:
     """Centre (fractions of the window) of a free cols x rows block of inventory cells, found by their near-black
-    fill and their grid lines, or None (inventory closed, or no room). The probe of `game_ctl cursor` needs room for any held item (a staff is 2 x 4), and the grid
-    changes with every swap. Scans from the bottom-right."""
+    fill and their grid lines, or None when nothing can be said (no_block_reason): another window shape, inventory
+    closed, no room, or a grid whose lines are not where GRID_FULL has them. The probe of `game_ctl cursor` needs room
+    for any held item (a staff is 2 x 4), and the grid changes with every swap. Scans from the bottom-right."""
+    if not grid_measured(img):
+        return None
     l, t, r, b = img.box(*GRID_FULL)
     cw, ch = (r - l) / 10, (b - t) / 8
     free = []
@@ -184,8 +192,10 @@ def empty_block(img: "Image", cols: int = 2, rows: int = 4) -> tuple[float, floa
         for col in range(10):
             x0, y0 = int(l + col * cw + cw * 0.2), int(t + row * ch + ch * 0.2)
             m, sd = img.stats((x0, y0, int(x0 + cw * 0.6), int(y0 + ch * 0.6)))
-            edge = max(img.grey_values((int(l + col * cw), y0, int(l + col * cw) + 4, y0 + int(ch * 0.6))))
-            line.append(m < 25 and sd < 12 and edge > 40)  # the cell's left grid line proves the inventory is open
+            left = max(img.grey_values((int(l + col * cw), y0, int(l + col * cw) + 4, y0 + int(ch * 0.6))))
+            top = max(img.grey_values((x0, int(t + row * ch), x0 + int(cw * 0.6), int(t + row * ch) + 4)))
+            # The cell's left and top grid lines prove that the inventory is open and its cells are the measured size.
+            line.append(m < 25 and sd < 12 and left > 40 and top > 40)
         free.append(line)
     for row in range(8 - rows, -1, -1):
         for col in range(10 - cols, -1, -1):
@@ -194,8 +204,19 @@ def empty_block(img: "Image", cols: int = 2, rows: int = 4) -> tuple[float, floa
     return None
 
 
+def no_block_reason(img: "Image") -> str:
+    """Why empty_block found nothing in `img`, and what to do about it."""
+    if not grid_measured(img):
+        return (f"the inventory grid is only measured for a 16:9 window and this one is {img.width} x {img.height}; "
+                "set game.client_size to a 16:9 size")
+    return ("no free 2 x 4 block of grid cells found: the inventory is closed or full, or this mod's grid is not the "
+            "measured one; open it with I or free some room")
+
+
 def cursor_report(img: "Image") -> str:
     """One line for every shot. A shot cannot show an empty cursor: it never proves one."""
+    if not grid_measured(img):
+        return f"cursor: unknown ({no_block_reason(img)})"
     g = img.green_fraction(img.box(*GRID))
     if g < HIGHLIGHT_MIN:
         return "cursor: unknown (a shot cannot tell; open the inventory with I and run `game_ctl cursor`)"
@@ -203,9 +224,9 @@ def cursor_report(img: "Image") -> str:
             "with its tooltip). Run `game_ctl cursor` to settle it")
 
 
-def probe_cursor(img: "Image") -> bool | None:
-    """True when a held item's placement preview shows on a free 2 x 4 block (the cursor must already be parked
-    there), None when `img` has no such block with the grid lines, so nothing can be said."""
+def probe_cursor(img: "Image") -> bool:
+    """True when a held item's placement preview shows in the grid, False when it does not. False means an empty
+    cursor only when the cursor is parked on the block empty_block found; when that is None, nothing can be said."""
     return img.green_fraction(img.box(*GRID)) >= HIGHLIGHT_MIN
 
 
@@ -1221,10 +1242,10 @@ def _run(g: Game, a, *, batch: bool = False) -> int:
     elif c == "cursor":
         # Probe: park the cursor on a free 2 x 4 block of inventory cells and shoot. Only a held item draws a
         # green placement preview there. No signal is read from the game itself (see docs/testing.md).
-        cell = empty_block(g.screenshot())
+        before = g.screenshot()
+        cell = empty_block(before)
         if cell is None:
-            print("cursor: unknown (no free 2 x 4 block of grid cells found: the inventory is closed, or full; "
-                  "open it with I or free some room)")
+            print(f"cursor: unknown ({no_block_reason(before)})")
             return 0
         g.click(*cell, move_only=True)
         img = g.screenshot()
