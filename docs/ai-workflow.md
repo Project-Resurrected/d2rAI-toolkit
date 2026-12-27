@@ -138,7 +138,8 @@ Rules that keep this safe:
   what is left. See [`templates/lane-prompt.md`](../templates/lane-prompt.md).
 - **A lane that "finishes" while waiting on something has actually stopped.** Ending a turn ends the lane. Tell every
   lane: never end your turn while a build, install or game run you started is still going; wait for it in the same
-  turn. If a lane reports "waiting for the run", check its branch and PR before you trust the report, then send it a
+  turn by running it in the foreground (the call returns when the run ends), not by backgrounding it and sleeping.
+  If a lane reports "waiting for the run", check its branch and PR before you trust the report, then send it a
   follow-up telling it to continue.
 
 ### How the orchestrator runs a round
